@@ -71,7 +71,7 @@ class SyncOrchestrator(
     /**
      * Starting observing the app state and network state to start/stop the sync service.
      *
-     * Before observing the state, a first attempt at starting the sync service will happen if it's not already running.
+     * The first sync is attempted when the app becomes active.
      */
     fun start() {
         if (!started.compareAndSet(false, true)) {
@@ -80,8 +80,10 @@ class SyncOrchestrator(
         }
 
         coroutineScope.launch {
-            // Perform an initial sync if the sync service is not running, to check whether the homeserver is accessible
-            // Otherwise, if the device is offline the sync service will never start and the SyncState will be Idle, not Offline
+            // A push can restore a session without opening the app. The notification client
+            // fetches events and encryption keys on demand without starting a full room sync.
+            scSyncOrchestrationAppStateProvider.isAppActive.first { it }
+            // Try once even when the network is unavailable so the UI can show Offline.
             Timber.tag(tag).d("performing initial sync attempt")
             analyticsService.recordTransaction("First sync", "syncService.startSync()") { transaction ->
                 syncService.startSync()
