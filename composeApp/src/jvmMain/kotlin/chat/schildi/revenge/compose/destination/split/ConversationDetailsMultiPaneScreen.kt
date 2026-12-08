@@ -60,6 +60,7 @@ fun ConversationDetailsMultiPaneScreen(
                     },
                 ),
             contentModifier = contentModifier,
+            preserveStateFor = destination.conversation,
         )
     }
 }

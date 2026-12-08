@@ -3,6 +3,7 @@ package chat.schildi.revenge.compose.destination.conversation
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Group
@@ -12,7 +13,9 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material3.Icon
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.unit.dp
@@ -21,6 +24,7 @@ import chat.schildi.resources.toStringHolder
 import chat.schildi.revenge.Destination
 import chat.schildi.revenge.Dimens
 import chat.schildi.revenge.LocalDestinationState
+import chat.schildi.revenge.NavigationPreference
 import chat.schildi.revenge.actions.FocusRole
 import chat.schildi.revenge.actions.InteractionAction
 import chat.schildi.revenge.actions.LocalKeyboardActionHandler
@@ -29,12 +33,14 @@ import chat.schildi.revenge.compose.components.AvatarImage
 import chat.schildi.revenge.compose.components.ContextMenuActionEntry
 import chat.schildi.revenge.compose.components.ContextMenuDecoration
 import chat.schildi.revenge.compose.components.ContextMenuSubmenuEntry
+import chat.schildi.revenge.compose.components.LocalSystemBack
 import chat.schildi.revenge.compose.components.TopNavigation
 import chat.schildi.revenge.compose.components.TopNavigationCloseOrNavigateToInboxIcon
 import chat.schildi.revenge.compose.components.TopNavigationIcon
 import chat.schildi.revenge.compose.components.TopNavigationSearchOrTitle
 import chat.schildi.revenge.compose.components.TopNavigationTitle
 import chat.schildi.revenge.compose.components.WithContextMenu
+import chat.schildi.revenge.compose.destination.split.LocalMultiPaneMeta
 import chat.schildi.revenge.compose.focus.LocalFocusParent
 import chat.schildi.revenge.compose.focus.keyFocusable
 import chat.schildi.revenge.compose.focus.rememberFocusId
@@ -49,6 +55,7 @@ import kotlinx.collections.immutable.persistentListOf
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import shire.res.generated.resources.Res
+import shire.res.generated.resources.action_back
 import shire.res.generated.resources.action_close
 import shire.res.generated.resources.action_close_unread
 import shire.res.generated.resources.action_show_room_members
@@ -86,6 +93,32 @@ fun ConversationTopNavigation(
     val keyHandler = LocalKeyboardActionHandler.current
     val focusParent = LocalFocusParent.current
     val destinationState = LocalDestinationState.current
+    val activeConversation = destinationState?.state?.collectAsState()?.value?.destination as? Destination.Conversation
+    val pane = LocalMultiPaneMeta.current
+    val systemBack = LocalSystemBack.current
+    val showBack = pane?.isSingleColumn != false &&
+        activeConversation?.let { !it.preferDetailsPane || it.parentConversation() != null } == true
+    val goBack = {
+        val parent = activeConversation?.parentConversation()
+        when {
+            systemBack != null -> systemBack()
+            parent != null && pane?.parent == DestinationEnum.ConversationDetailsSplit && pane.childIndex == 1 ->
+                destinationState?.closeScreen(keyHandler)
+            else -> destinationState?.navigate(parent ?: Destination.Inbox, NavigationPreference.REPLACE)
+        }
+        Unit
+    }
+    val currentBackAction = rememberUpdatedState(goBack)
+    DisposableEffect(keyHandler, showBack) {
+        if (!showBack) return@DisposableEffect onDispose {}
+        val action = { currentBackAction.value() }
+        keyHandler.singleColumnBackAction = action
+        onDispose {
+            if (keyHandler.singleColumnBackAction === action) {
+                keyHandler.singleColumnBackAction = null
+            }
+        }
+    }
     TopNavigation {
         when (viewModel.timelineParams) {
             is CreateTimelineParams.Threaded -> TopNavigationSearchOrTitle(stringResource(Res.string.thread))
@@ -278,6 +311,8 @@ fun ConversationTopNavigation(
                 }
             }
         }
+        val closeLabel = stringResource(if (showBack) Res.string.action_back else Res.string.action_close)
+        val closeIcon = if (showBack) Icons.AutoMirrored.Filled.ArrowBack else Icons.Default.Close
         val canBypassMarkReadOnClose = ScPrefs.AUTO_MARK_AS_READ_TRIGGER.value() == ScPrefs.AutoMarkAsReadTrigger.ROOM_CLOSE.name
         if (canBypassMarkReadOnClose) {
             val directLongpressAction = ScPrefs.LONGPRESS_CLOSE_TO_UNREAD.value()
@@ -301,14 +336,14 @@ fun ConversationTopNavigation(
             ) { openContextMenu ->
                 // Cannot use TopNavigationIcon / IconButton for longpress actions :/
                 Icon(
-                    Icons.Default.Close,
-                    stringResource(Res.string.action_close),
+                    closeIcon,
+                    closeLabel,
                     modifier = Modifier.keyFocusable(
                         FocusRole.SHADOW_ITEM,
                         id = focusId,
                         actionProvider = actionProvider(
                             primaryAction = InteractionAction.Invoke {
-                                destinationState?.closeScreen(keyHandler)
+                                if (showBack) goBack() else destinationState?.closeScreen(keyHandler)
                                 true
                             },
                             secondaryAction = if (directLongpressAction) {
@@ -320,6 +355,8 @@ fun ConversationTopNavigation(
                     ).minimumInteractiveComponentSize().size(24.dp),
                 )
             }
+        } else if (showBack) {
+            TopNavigationIcon(closeIcon, closeLabel, onClick = goBack)
         } else {
             TopNavigationCloseOrNavigateToInboxIcon()
         }

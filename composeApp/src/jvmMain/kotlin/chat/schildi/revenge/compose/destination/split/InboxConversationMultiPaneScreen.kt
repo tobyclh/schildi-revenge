@@ -31,12 +31,14 @@ fun InboxConversationMultiPaneScreen(
     BoxWithConstraints(modifier) {
         val minSplitWidth = ScPrefs.INBOX_CONVERSATION_SPLIT_MIN_WIDTH.value().dp
         val collapseSinglePane = maxWidth < minSplitWidth
-        val hasConversation =
-            destination.conversation.state.collectAsState().value.destination !is Destination.MultiPaneConversationPlaceholder
+        val activeConversation = destination.conversation.state.collectAsState().value.destination
+        val hasConversation = activeConversation !is Destination.MultiPaneConversationPlaceholder
         val shouldHidePlaceholders = ScPrefs.HIDE_EMPTY_INBOX_PANE.value()
         PlatformBackHandler(enabled = hasConversation) {
             destination.conversation.navigate(
-                Destination.MultiPaneConversationPlaceholder,
+                (activeConversation as? Destination.Conversation)
+                    ?.parentConversation()?.takeIf { collapseSinglePane }
+                    ?: Destination.MultiPaneConversationPlaceholder,
                 NavigationPreference.REPLACE,
             )
         }

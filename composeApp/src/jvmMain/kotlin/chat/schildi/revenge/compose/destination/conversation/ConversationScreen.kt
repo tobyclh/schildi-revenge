@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Visibility
@@ -36,10 +35,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -91,6 +91,7 @@ import chat.schildi.revenge.publishTitle
 import chat.schildi.revenge.viewModelKey
 import co.touchlab.kermit.Logger
 import io.element.android.libraries.matrix.api.room.CreateTimelineParams
+import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.room.CurrentUserMembership
 import io.element.android.libraries.matrix.api.timeline.MatrixTimelineItem
 import io.element.android.libraries.matrix.api.timeline.Timeline
@@ -120,8 +121,9 @@ fun ConversationScreen(
     }
 
     val keyHandler = LocalKeyboardActionHandler.current
+    val conversationKey = viewModelKey(destination)
     val viewModel: ConversationViewModel = viewModel(
-        key = viewModelKey(destination),
+        key = conversationKey,
         factory = ConversationViewModel.factory(
             destination.sessionId,
             destination.roomId,
@@ -232,19 +234,37 @@ fun ConversationScreen(
             }
         }
 
-        var initialListOffset by remember { mutableStateOf(Triple(0, 0, -1)) }
-        var scrolledToEvent by remember { mutableStateOf<EventJumpTarget?>(null) }
+        // Reverse layout keeps the current viewport anchored while live messages arrive.
+        val renderedItems = remember(timelineItems) { timelineItems.reversed().toPersistentList() }
+        val listState = rememberSaveable(
+            conversationKey,
+            saver = listSaver(
+                save = { state ->
+                    val index = state.firstVisibleItemIndex
+                    val eventId = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key as? EventId
+                    listOf(index, state.firstVisibleItemScrollOffset, eventId?.value.orEmpty())
+                },
+                restore = { (index, offset, eventId) ->
+                    val restoredIndex = renderedItems.indexOfFirst {
+                        (it.item as? MatrixTimelineItem.Event)?.eventId?.value == eventId
+                    }
+                    LazyListState(restoredIndex.takeIf { it >= 0 } ?: index as Int, offset as Int)
+                },
+            ),
+        ) { LazyListState() }
+        var scrolledToEvent by rememberSaveable(conversationKey) { mutableStateOf<String?>(null) }
         val targetEvent = viewModel.targetEvent.collectAsState().value
+        val targetKey = targetEvent?.toString()
         var allowPaginateAfterInitialLoad by remember(targetEvent) {
             Logger.withTag("ConversationScreen").w("Loading for $targetEvent ($scrolledToEvent)")
             mutableStateOf(
                 targetEvent == null ||
-                        targetEvent == scrolledToEvent ||
+                        targetKey == scrolledToEvent ||
                         (targetEvent as? EventJumpTarget.Index)?.index == 0
             )
         }
         SideEffect(targetEvent, timelineItems) {
-            if (targetEvent == scrolledToEvent || timelineItems.isEmpty()) {
+            if (targetKey == scrolledToEvent || timelineItems.isEmpty()) {
                 return@SideEffect
             }
             if (targetEvent == null) {
@@ -271,20 +291,10 @@ fun ConversationScreen(
             } else {
                 Logger.withTag("ConversationScreen").d("Targetting $index for $targetEvent")
                 val offset = density.run { contentHeight.roundToPx() } / 2
-                initialListOffset = Triple(index, -offset, targetEvent.renavigationCount)
-                scrolledToEvent = targetEvent
+                listState.requestScrollToItem(index, scrollOffset = -offset)
+                scrolledToEvent = targetKey
             }
             allowPaginateAfterInitialLoad = true
-        }
-
-        val listState = key(initialListOffset) {
-            SideEffect(initialListOffset) {
-                Logger.withTag("ConversationScreen").w("Init list state for $initialListOffset")
-            }
-            rememberLazyListState(
-                initialFirstVisibleItemIndex = initialListOffset.first,
-                initialFirstVisibleItemScrollOffset = initialListOffset.second,
-            )
         }
 
         val timelineFitsScreen = remember { mutableStateOf(true) }
@@ -384,11 +394,6 @@ fun ConversationScreen(
                 Box(
                     Modifier.fillMaxWidth().weight(1f),
                 ) {
-                    // Reverse layout helps with stick-to-bottom while paging backwards or receiving messages
-                    val renderedItems = remember(timelineItems) {
-                        timelineItems.reversed().toPersistentList()
-                    }
-
                     // Track whether we see bottom or latest read message for jump-to-message FABs
                     val fullyReadEvent = viewModel.cachedFullyRead.collectAsState().value
                     LaunchedEffect(listState, fullyReadEvent, renderedItems, isLive) {

@@ -411,6 +411,7 @@ class KeyboardActionHandler(
 
     // Set once available via LocalCompositionProvider
     var focusManager: FocusManager? = null
+    internal var singleColumnBackAction: (() -> Unit)? = null
     var clipboard: Clipboard? = null
     var uriHandler: UriHandler? = null
 

@@ -135,6 +135,13 @@ sealed interface Destination {
             DestinationCategory.CONVERSATION
 
         override val title = null
+
+        fun parentConversation(): Conversation? =
+            if (timelineParams is CreateTimelineParams.Threaded) {
+                copy(timelineParams = null, preferOpenAtUnread = false)
+            } else {
+                null
+            }
     }
 
     @Serializable

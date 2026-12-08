@@ -35,6 +35,8 @@ import chat.schildi.revenge.actions.KeyboardActionHandler
 import chat.schildi.revenge.actions.LocalKeyboardActionHandler
 import chat.schildi.revenge.actions.isHardwareEnter
 import chat.schildi.revenge.compose.WindowContent
+import chat.schildi.revenge.compose.components.LocalSystemBack
+import chat.schildi.revenge.compose.components.PlatformBackHandler
 import chat.schildi.revenge.compose.components.rememberScaledDensity
 import chat.schildi.revenge.compose.media.LocalImageLoaderHolder
 import chat.schildi.revenge.model.DraftKey
@@ -57,7 +59,8 @@ import kotlinx.serialization.json.Json
 class MainActivity : ComponentActivity() {
     private val log = Logger.withTag("MainActivity")
     internal val filePickerLauncher = AndroidFilePickerLauncher(this)
-    private var windowId: WindowId = Random.nextInt()
+    internal var windowId: WindowId = Random.nextInt()
+        private set
     private var destinationStateHolder: DestinationStateHolder? = null
     private var pendingLink: String? = null
 
@@ -110,6 +113,22 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
+            val activeDestination = destinationStateHolder.state.collectAsState().value.destination
+            val parentConversation = (activeDestination as? Destination.Conversation)?.parentConversation()
+            PlatformBackHandler(enabled = parentConversation != null) {
+                val parent = parentConversation ?: return@PlatformBackHandler
+                val previousActivity = intent.takeIf { it.hasExtra(EXTRA_PREVIOUS_WINDOW_ID) }
+                    ?.getIntExtra(EXTRA_PREVIOUS_WINDOW_ID, 0)
+                    ?.let(androidWindowManager::getActivity)
+                if (!isTaskRoot && previousActivity != null &&
+                    previousActivity.taskId == taskId && previousActivity.isShowingRoom(parent)
+                ) {
+                    finish()
+                } else {
+                    destinationStateHolder.navigate(parent, NavigationPreference.REPLACE)
+                }
+            }
+
             val darkTheme = prefersDarkTheme()
             val blackTheme = ScPrefs.BLACK_THEME.value()
             val navigationBarColor = (when {
@@ -151,6 +170,7 @@ class MainActivity : ComponentActivity() {
                 LocalImageLoaderHolder provides UiState.appGraph.imageLoaderHolder,
                 LocalKeyboardActionHandler provides handler,
                 LocalDensity provides localDensity,
+                LocalSystemBack provides onBackPressedDispatcher::onBackPressed,
             ) {
                 key(UiState.currentLocale.collectAsState().value) {
                     WindowContent(
@@ -312,6 +332,23 @@ class MainActivity : ComponentActivity() {
         return appTasks.size > 1
     }
 
+    private fun isShowingRoom(room: Destination.Conversation): Boolean {
+        val destination = destinationStateHolder?.state?.value?.destination
+        val conversationPane = (destination as? Destination.InboxConversationMultiPane)
+            ?.conversation?.state?.value?.destination ?: destination
+        val mainPane = if (conversationPane is Destination.ConversationDetailsMultiPane) {
+            if (conversationPane.details.state.value.destination !is Destination.MultiPaneRoomInfoPlaceholder) {
+                return false
+            }
+            conversationPane.conversation.state.value.destination
+        } else {
+            conversationPane
+        }
+        val conversation = mainPane as? Destination.Conversation ?: return false
+        return !conversation.preferDetailsPane &&
+            conversation.sessionId == room.sessionId && conversation.roomId == room.roomId
+    }
+
     override fun onDestroy() {
         filePickerLauncher.close()
         androidWindowManager.unregister(windowId)
@@ -329,6 +366,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val STATE_DESTINATION = "destinationState"
         internal const val EXTRA_DESTINATION = "destination"
+        internal const val EXTRA_PREVIOUS_WINDOW_ID = "previousWindowId"
         internal const val EXTRA_WINDOW_ID = "windowId"
     }
 }

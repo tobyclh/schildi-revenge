@@ -9,6 +9,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -21,6 +30,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import chat.schildi.revenge.preferences.RevengePrefs
 import chat.schildi.lib.preferences.ScPrefs
+import chat.schildi.lib.util.SystemInfo
 import chat.schildi.revenge.preferences.value
 import chat.schildi.revenge.actions.KeyboardActionHandler
 import chat.schildi.revenge.actions.LocalKeyboardActionHandler
@@ -38,8 +48,13 @@ import kotlinx.coroutines.runBlocking
 import org.jetbrains.compose.resources.painterResource
 import shire.res.generated.resources.Res
 import shire.res.generated.resources.ic_launcher
+import java.awt.AWTEvent
+import java.awt.Toolkit
+import java.awt.event.AWTEventListener
+import java.awt.event.MouseEvent
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
+import javax.swing.SwingUtilities
 
 @OptIn(ExperimentalComposeUiApi::class)
 object ComposeApp {
@@ -94,6 +109,7 @@ object ComposeApp {
                             val keyHandler = remember {
                                 KeyboardActionHandler(PlatformContext.INSTANCE, scope, windowState.windowId)
                             }
+                            val browserBack = remember { BrowserBackShortcut() }
                             Window(
                                 state = composeWindowState,
                                 onCloseRequest = {
@@ -101,7 +117,10 @@ object ComposeApp {
                                 },
                                 title = title,
                                 icon = painterResource(Res.drawable.ic_launcher),
-                                onPreviewKeyEvent = keyHandler::onPreviewKeyEvent,
+                                onPreviewKeyEvent = { event ->
+                                    browserBack.handle(event, keyHandler.singleColumnBackAction) ||
+                                        keyHandler.onPreviewKeyEvent(event)
+                                },
                                 onKeyEvent = keyHandler::onKeyEvent,
                                 transparent = hideDecoration,
                                 decoration = if (hideDecoration)
@@ -128,14 +147,33 @@ object ComposeApp {
                                         }
 
                                         override fun windowLostFocus(e: WindowEvent) {
+                                            browserBack.reset()
                                             keyHandler.onWindowFocusChanged(false)
                                         }
                                     }
 
                                     window.addWindowFocusListener(listener)
+                                    val mouseBackListener = if (SystemInfo.isLinux()) {
+                                        AWTEventListener { event ->
+                                            if (event is MouseEvent && event.id == MouseEvent.MOUSE_PRESSED &&
+                                                event.button == X11_BROWSER_BACK_BUTTON &&
+                                                SwingUtilities.getWindowAncestor(event.component) === window
+                                            ) {
+                                                keyHandler.singleColumnBackAction?.let { back ->
+                                                    event.consume()
+                                                    back()
+                                                }
+                                            }
+                                        }.also {
+                                            Toolkit.getDefaultToolkit().addAWTEventListener(it, AWTEvent.MOUSE_EVENT_MASK)
+                                        }
+                                    } else {
+                                        null
+                                    }
 
                                     onDispose {
                                         window.removeWindowFocusListener(listener)
+                                        mouseBackListener?.let { Toolkit.getDefaultToolkit().removeAWTEventListener(it) }
                                         keyHandler.onWindowFocusChanged(false)
                                     }
                                 }
@@ -159,6 +197,40 @@ object ComposeApp {
                     }
                 }
             }
+        }
+    }
+}
+
+// AWT skips the two vertical wheel buttons when numbering X11 button 8.
+private const val X11_BROWSER_BACK_BUTTON = 6
+
+private class BrowserBackShortcut {
+    private var isPressed = false
+
+    fun reset() {
+        isPressed = false
+    }
+
+    fun handle(event: KeyEvent, back: (() -> Unit)?): Boolean {
+        if (event.key != Key.DirectionLeft) return false
+        return when (event.type) {
+            KeyEventType.KeyDown -> {
+                if (isPressed) return true
+                if (back == null || !event.isAltPressed ||
+                    event.isCtrlPressed || event.isMetaPressed || event.isShiftPressed
+                ) {
+                    return false
+                }
+                isPressed = true
+                back()
+                true
+            }
+            KeyEventType.KeyUp -> {
+                val handled = isPressed
+                reset()
+                handled
+            }
+            else -> false
         }
     }
 }

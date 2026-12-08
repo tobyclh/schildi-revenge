@@ -8,6 +8,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import chat.schildi.lib.preferences.ScBoolPref
 import chat.schildi.revenge.DefaultDestinationStateHolder
@@ -38,7 +39,11 @@ data class MultiPaneMeta(
     val childIndex: Int,
     val parent: DestinationEnum,
     val parentMeta: MultiPaneMeta?,
-)
+    val paneCount: Int = 2,
+) {
+    val isSingleColumn: Boolean
+        get() = paneCount == 1 && parentMeta?.isSingleColumn != false
+}
 val LocalMultiPaneMeta = compositionLocalOf<MultiPaneMeta?> { null }
 
 @Composable
@@ -90,7 +95,9 @@ fun MultiPaneLayout(
     modifier: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
     preferredTitleDestinationIndex: Int = 0,
+    preserveStateFor: DestinationStateHolder? = null,
 ) {
+    val savedPaneState = if (preserveStateFor != null) rememberSaveableStateHolder() else null
     val (outerModifier, innerContentModifier) = if (innerDestinations.size == 1) {
         Pair(modifier, contentModifier)
     } else {
@@ -120,17 +127,25 @@ fun MultiPaneLayout(
     ) {
         targets.forEachIndexed { index, target ->
             key(target.holderId) {
-                SplitScreenDestination(
-                    focusId = target.focusId,
-                    destinationHolder = target.destinationHolder,
-                    contentModifier = innerContentModifier,
-                    actionProvider = multiPaneKeyboardActionProvider(target.destinationHolder),
-                    meta = MultiPaneMeta(
-                        childIndex = index,
-                        parent = outerDestination.destinationId,
-                        parentMeta = LocalMultiPaneMeta.current,
-                    ),
-                )
+                val pane: @Composable () -> Unit = {
+                    SplitScreenDestination(
+                        focusId = target.focusId,
+                        destinationHolder = target.destinationHolder,
+                        contentModifier = innerContentModifier,
+                        actionProvider = multiPaneKeyboardActionProvider(target.destinationHolder),
+                        meta = MultiPaneMeta(
+                            childIndex = index,
+                            parent = outerDestination.destinationId,
+                            parentMeta = LocalMultiPaneMeta.current,
+                            paneCount = targets.size,
+                        ),
+                    )
+                }
+                if (savedPaneState != null && target.destinationHolder.inner === preserveStateFor) {
+                    savedPaneState.SaveableStateProvider(target.holderId.toString(), pane)
+                } else {
+                    pane()
+                }
             }
         }
     }

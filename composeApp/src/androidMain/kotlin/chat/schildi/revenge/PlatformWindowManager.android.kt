@@ -57,6 +57,7 @@ class AndroidWindowManager : PlatformWindowManager {
         if (preferNewTask || currentActivity == null) {
             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK))
         } else {
+            intent.putExtra(MainActivity.EXTRA_PREVIOUS_WINDOW_ID, currentActivity.windowId)
             context.startActivity(intent)
         }
     }
