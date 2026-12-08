@@ -24,11 +24,17 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CrueltyFree
 import androidx.compose.material.icons.filled.NoEncryption
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
@@ -76,6 +82,8 @@ import chat.schildi.revenge.model.ComposerViewModel
 import chat.schildi.revenge.model.DraftType
 import chat.schildi.revenge.model.DraftValue
 import chat.schildi.revenge.model.toFormattedDraft
+import chat.schildi.revenge.util.filepicker.AttachmentSource
+import chat.schildi.revenge.util.filepicker.FilePicker
 import chat.schildi.theme.LocalMessageStyle
 import chat.schildi.theme.scExposures
 import com.beeper.android.messageformat.MatrixBodyParseResult
@@ -87,6 +95,10 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import shire.res.generated.resources.Res
 import shire.res.generated.resources.action_add_attachment
+import shire.res.generated.resources.action_attachment_gallery
+import shire.res.generated.resources.action_attachment_record_video
+import shire.res.generated.resources.action_attachment_send_file
+import shire.res.generated.resources.action_attachment_take_picture
 import shire.res.generated.resources.action_clear_reply
 import shire.res.generated.resources.action_send
 import shire.res.generated.resources.hint_composer_audio_caption
@@ -166,25 +178,8 @@ fun ComposerRow(
                 enter = fadeIn(Dimens.tweenMedium()) + expandHorizontally(Dimens.tweenMedium()),
                 exit = fadeOut(Dimens.tweenMedium()) + shrinkHorizontally(Dimens.tweenMedium()),
             ) {
-                WithTooltip(stringResource(Res.string.action_add_attachment)) {
-                    ScIconButton(
-                        onClick = { viewModel.launchAttachmentPicker(actionContext) },
-                        enabled = !isSendInProgress,
-                        minWidth = Dimens.Conversation.Composer.buttonWidth,
-                        minHeight = Dimens.Conversation.Composer.buttonHeight,
-                    ) {
-                        val color = animateColorAsState(
-                            if (isSendInProgress)
-                                MaterialTheme.colorScheme.tertiary
-                            else
-                                MaterialTheme.colorScheme.onSurface,
-                        ).value
-                        Icon(
-                            Icons.Default.Add,
-                            stringResource(Res.string.action_add_attachment),
-                            tint = color,
-                        )
-                    }
+                AddAttachmentButton(enabled = !isSendInProgress && draftState.canAddAttachment()) { source ->
+                    viewModel.launchAttachmentPicker(actionContext, source)
                 }
             }
             val formatSetting = ScPrefs.PREFERRED_MESSAGE_FORMAT.value().toComposerFormatOrDefault()
@@ -318,6 +313,53 @@ fun ComposerRow(
                     SendButton(
                         enabled = draftState.canSend() && !isSendInProgress && bodyValidationError == null,
                         onClick = { viewModel.sendMessage(actionContext) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddAttachmentButton(enabled: Boolean, onSelectSource: (AttachmentSource) -> Unit) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val label = stringResource(Res.string.action_add_attachment)
+    Box {
+        WithTooltip(label) {
+            ScIconButton(
+                onClick = {
+                    if (FilePicker.supportsMediaSources) {
+                        menuOpen = true
+                    } else {
+                        onSelectSource(AttachmentSource.FILE)
+                    }
+                },
+                enabled = enabled,
+                minWidth = Dimens.Conversation.Composer.buttonWidth,
+                minHeight = Dimens.Conversation.Composer.buttonHeight,
+            ) {
+                val color = animateColorAsState(
+                    if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.tertiary,
+                ).value
+                Icon(Icons.Default.Add, label, tint = color)
+            }
+        }
+        if (FilePicker.supportsMediaSources) {
+            DropdownMenu(expanded = menuOpen && enabled, onDismissRequest = { menuOpen = false }) {
+                val sources = listOf(
+                    Triple(AttachmentSource.GALLERY, Res.string.action_attachment_gallery, Icons.Default.PhotoLibrary),
+                    Triple(AttachmentSource.CAMERA_PHOTO, Res.string.action_attachment_take_picture, Icons.Default.PhotoCamera),
+                    Triple(AttachmentSource.CAMERA_VIDEO, Res.string.action_attachment_record_video, Icons.Default.Videocam),
+                    Triple(AttachmentSource.FILE, Res.string.action_attachment_send_file, Icons.Default.AttachFile),
+                )
+                for ((source, sourceLabel, icon) in sources) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(sourceLabel)) },
+                        leadingIcon = { Icon(icon, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onSelectSource(source)
+                        },
                     )
                 }
             }

@@ -9,6 +9,19 @@ data class FilePickerResult(
     val isAppOwned: Boolean = false,
 )
 
+enum class AttachmentSource {
+    FILE,
+    GALLERY,
+    CAMERA_PHOTO,
+    CAMERA_VIDEO,
+}
+
 expect object FilePicker {
-    suspend fun requestFilePicker(title: String, windowId: WindowId): Result<FilePickerResult?>
+    val supportsMediaSources: Boolean
+
+    suspend fun requestFilePicker(
+        title: String,
+        windowId: WindowId,
+        source: AttachmentSource = AttachmentSource.FILE,
+    ): Result<FilePickerResult?>
 }

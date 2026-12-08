@@ -47,6 +47,7 @@ import chat.schildi.revenge.actions.platformPersistDownload
 import chat.schildi.revenge.actions.toActionResult
 import chat.schildi.revenge.compose.destination.conversation.virtual.TimelineItemDebugLineInstance
 import chat.schildi.revenge.compose.search.SearchProvider
+import chat.schildi.revenge.compose.util.EmojiUtil.findSingleEmoji
 import chat.schildi.revenge.compose.util.insertAtCursor
 import chat.schildi.revenge.config.keybindings.Action
 import chat.schildi.revenge.config.keybindings.ActionArgumentPrimitive
@@ -85,19 +86,23 @@ import chat.schildi.revenge.model.canSendEmpty
 import chat.schildi.revenge.model.getCurrentCompletionEntity
 import chat.schildi.revenge.model.intentionalMentions
 import chat.schildi.revenge.model.platformOnMessageSent
+import chat.schildi.revenge.model.reactionEmojiForShortcode
 import chat.schildi.revenge.model.shouldApplyMediaPolicy
 import chat.schildi.revenge.model.shouldSendTypingIndicator
+import chat.schildi.revenge.model.suggestedEmojis
 import chat.schildi.revenge.model.toFormattedDraft
 import chat.schildi.revenge.model.toSdkImageInfo
 import chat.schildi.revenge.notification.platformAutoDismissNotification
 import chat.schildi.revenge.notification.platformDismissNotification
 import chat.schildi.revenge.plaintext.EventTextFormat
 import chat.schildi.revenge.plaintext.limit
+import chat.schildi.revenge.preferences.QUICK_REACTION_COUNT
 import chat.schildi.revenge.preferences.RevengePrefs
 import chat.schildi.revenge.toDestination
 import chat.schildi.revenge.toPrettyJson
 import chat.schildi.revenge.util.ScJson
 import chat.schildi.revenge.util.combine
+import chat.schildi.revenge.util.filepicker.AttachmentSource
 import chat.schildi.revenge.util.filepicker.FilePicker
 import chat.schildi.revenge.util.flowClosable
 import chat.schildi.revenge.util.tryOrNull
@@ -230,6 +235,7 @@ import shire.res.generated.resources.thread_in
 import shire.res.generated.resources.toast_attachment_download_path_success
 import shire.res.generated.resources.toast_attachment_download_success
 import java.io.File
+import java.io.IOException
 import java.lang.IllegalArgumentException
 import java.net.URI
 import java.util.concurrent.atomic.AtomicReference
@@ -242,6 +248,7 @@ private const val TYPING_NOTICE_REPEAT_INTERVAL = 5000L
 private const val URL_PREVIEW_PREFETCH_WINDOW = 5
 
 data class TimestampSettings(
+    val renderMessageAuthenticityWarnings: Boolean = false,
     val renderAuthenticityNotGuaranteed: Boolean = true,
     val renderSenderMismatch: Boolean = true,
     val renderUnsignedDevice: Boolean = true,
@@ -1055,6 +1062,11 @@ class ConversationViewModel(
             .orEmpty()
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    val quickReactionEmojis = combine(RevengePrefs.recentReactionEmojis(sessionId.value), recentEmojis) { reactions, usage ->
+        val usedEmojis = usage.map { it.emoji }.filter { it.findSingleEmoji() != null }
+        (reactions + usedEmojis + suggestedEmojis).distinct().take(QUICK_REACTION_COUNT)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, suggestedEmojis.take(QUICK_REACTION_COUNT))
+
     private val composerSuggestionsProvider = ComposerSuggestionsProvider(
         queryFlow = composerState,
         userIdSuggestionsProvider = this,
@@ -1091,12 +1103,14 @@ class ConversationViewModel(
     }.distinctUntilChanged()
 
     val timestampSettings = combine(
+        scPreferencesStore.settingFlow(ScPrefs.SHOW_MESSAGE_AUTHENTICITY_WARNINGS),
         scPreferencesStore.settingFlow(ScPrefs.HIDE_AUTHENTICITY_NOT_GUARANTEED),
         scPreferencesStore.settingFlow(ScPrefs.HIDE_MESSAGE_AUTHENTICITY_WARNINGS_IN_BRIDGED_CHATS),
         bridgeInfo,
-    ) { hideAuthenticityNotGuaranteed, hideAuthenticityForBridgedChats, bridgeInfo ->
+    ) { showAuthenticityWarnings, hideAuthenticityNotGuaranteed, hideAuthenticityForBridgedChats, bridgeInfo ->
         val hideForBridgeChat = hideAuthenticityForBridgedChats && !bridgeInfo.isNullOrEmpty()
         TimestampSettings(
+            renderMessageAuthenticityWarnings = showAuthenticityWarnings,
             renderAuthenticityNotGuaranteed = !hideAuthenticityNotGuaranteed && !hideForBridgeChat,
             renderSenderMismatch = !hideForBridgeChat,
             renderUnsignedDevice = !hideForBridgeChat,
@@ -1250,8 +1264,11 @@ class ConversationViewModel(
                                 // Can only send reactions on the original timeline we had them rendered :(
                                 val relevantTimeline = relevantTimelineForEvent(relatesToEventId.toEventOrTransactionId())
                                     ?: currentTimeline
-                                relevantTimeline.toggleReaction(
-                                    emoji = draft.fullBodyCustomEmote?.image?.uri ?: text.body,
+                                toggleAndRememberReaction(
+                                    timeline = relevantTimeline,
+                                    emoji = draft.fullBodyCustomEmote?.image?.uri
+                                        ?: text.body.reactionEmojiForShortcode()
+                                        ?: text.body,
                                     eventOrTransactionId = relatesToEventId.toEventOrTransactionId(),
                                 )
                             } else {
@@ -1694,9 +1711,11 @@ class ConversationViewModel(
             Pair(room, isTyping)
         }.onEach { (room, isTyping) ->
             val now = System.currentTimeMillis()
-            if (room != null && (wasTyping != isTyping || now - lastTypingNotice >= TYPING_NOTICE_REPEAT_INTERVAL)) {
+            val shouldRefresh = isTyping && now - lastTypingNotice >= TYPING_NOTICE_REPEAT_INTERVAL
+            if (room != null && (wasTyping != isTyping || shouldRefresh)) {
                 room.typingNotice(isTyping)
                 wasTyping = isTyping
+                lastTypingNotice = now
             }
         }.flowOn(Dispatchers.IO).launchIn(viewModelScope)
 
@@ -2188,7 +2207,7 @@ class ConversationViewModel(
         return ActionResult.Success()
     }
 
-    override fun launchAttachmentPicker(context: ActionContext) = context.launchActionAsync(
+    override fun launchAttachmentPicker(context: ActionContext, source: AttachmentSource) = context.launchActionAsync(
         "attachmentPicker",
         viewModelScope,
         Dispatchers.IO
@@ -2196,6 +2215,7 @@ class ConversationViewModel(
         val fileResult = FilePicker.requestFilePicker(
             getString(Res.string.action_add_attachment),
             context.windowId,
+            source,
         )
         if (fileResult.isFailure) {
             return@launchActionAsync fileResult.toActionResult()
@@ -2813,8 +2833,7 @@ class ConversationViewModel(
                             "toggleReaction",
                             notifyProcessing = true,
                         ) {
-                            timeline.toggleReaction(reaction, eventOrTransactionId)
-                            ActionResult.Success()
+                            toggleAndRememberReaction(timeline, eventOrTransactionId, reaction).toActionResult()
                         }
                     }
 
@@ -2833,8 +2852,7 @@ class ConversationViewModel(
                             "toggleReaction",
                             notifyProcessing = true,
                         ) {
-                            timeline.toggleReaction(reactionToToggle.key, eventOrTransactionId)
-                            ActionResult.Success()
+                            toggleAndRememberReaction(timeline, eventOrTransactionId, reactionToToggle.key).toActionResult()
                         }
                     }
 
@@ -3033,9 +3051,26 @@ class ConversationViewModel(
             ?: activeTimeline.value
             ?: return false
         viewModelScope.launch(Dispatchers.IO) {
-            timeline.toggleReaction(emoji, eventOrTransactionId)
+            toggleAndRememberReaction(timeline, eventOrTransactionId, emoji)
+                .onFailure { log.w("Failed to toggle reaction", it) }
         }
         return true
+    }
+
+    private suspend fun toggleAndRememberReaction(
+        timeline: Timeline,
+        eventOrTransactionId: EventOrTransactionId,
+        emoji: String,
+    ): Result<Boolean> {
+        return timeline.toggleReaction(emoji, eventOrTransactionId).onSuccess { added ->
+            if (added && emoji.findSingleEmoji() != null) {
+                try {
+                    RevengePrefs.recordReactionEmoji(sessionId.value, emoji)
+                } catch (e: IOException) {
+                    log.w("Failed to save recent reaction", e)
+                }
+            }
+        }
     }
 
     private fun ownPollSelections(poll: PollContent): Set<String> = poll.answers

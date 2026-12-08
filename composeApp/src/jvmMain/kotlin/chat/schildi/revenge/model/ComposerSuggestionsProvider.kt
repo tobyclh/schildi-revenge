@@ -17,12 +17,27 @@ import org.kodein.emoji.list
 import org.matrix.rustcomponents.sdk.RecentEmoji
 
 private val emojiCatalog by lazy {
-    Emoji.list().map { ComposerEmojiSuggestion(it.details.string, it.details.aliases, it.details.description) }
+    Emoji.list().map { emoji ->
+        val (value, description) = emoji.details
+        ComposerEmojiSuggestion(value, emoji.details.reactionAliases(), description)
+    }
 }
 
-private val SUGGESTED_EMOJIS = arrayOf(
+internal val suggestedEmojis = listOf(
     "\uD83D\uDC4D", "\uD83D\uDC4E", "❤️", "👏", "😂", "🐢"
 )
+
+internal fun String.reactionEmojiForShortcode(): String? = when (trim().removeSurrounding(":")) {
+    "+1" -> "👍"
+    "-1" -> "👎"
+    else -> null
+}
+
+private fun Emoji.Details.reactionAliases(): List<String> = when (string) {
+    "👍" -> aliases - "-1" + "+1"
+    "👎" -> aliases + "-1"
+    else -> aliases
+}
 
 class ComposerSuggestionsProvider(
     queryFlow: Flow<ComposerState>,
@@ -69,15 +84,15 @@ class ComposerSuggestionsProvider(
             currentCompletionEntity.startsWith(":") && query.allowsCustomEmote ||
                 query.type == DraftType.STICKER ||
                 query.type == DraftType.REACTION -> {
-                val shortcodePrefix = currentCompletionEntity.removePrefix(":")
+                val shortcodePrefix = currentCompletionEntity.removePrefix(":").removeSuffix(":")
 
                 // Recent emojis
                 if (query.allowsCustomEmote && shortcodePrefix.isBlank()) {
                     val recentSuggestions = recentEmojis.mapNotNull { (emoji, _) ->
                         recentEmojiSuggestion(emoji)
                     }.distinctBy { it.value }
-                    val suggestions = if (recentSuggestions.size < SUGGESTED_EMOJIS.size) {
-                        val builtInSuggestions = SUGGESTED_EMOJIS.mapNotNull(::recentEmojiSuggestion)
+                    val suggestions = if (recentSuggestions.size < suggestedEmojis.size) {
+                        val builtInSuggestions = suggestedEmojis.mapNotNull(::recentEmojiSuggestion)
                         (recentSuggestions + builtInSuggestions).distinctBy { it.value }
                     } else {
                         recentSuggestions
@@ -193,5 +208,5 @@ private fun recentEmojiSuggestion(value: String): ComposerEmojiSuggestion? {
         ?.let { Character.getName(it.codePointAt(0)) }
         ?.lowercase()
         ?.replaceFirstChar { it.titlecase() }
-    return ComposerEmojiSuggestion(value, details?.aliases.orEmpty(), description)
+    return ComposerEmojiSuggestion(value, details?.reactionAliases().orEmpty(), description)
 }

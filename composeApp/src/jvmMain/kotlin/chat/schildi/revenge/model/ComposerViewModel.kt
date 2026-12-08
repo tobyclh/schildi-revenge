@@ -4,6 +4,7 @@ import chat.schildi.matrixsdk.ImagePackImageSource
 import chat.schildi.matrixsdk.ImagePackImageWithRawInfo
 import chat.schildi.revenge.actions.ActionContext
 import chat.schildi.revenge.actions.ActionResult
+import chat.schildi.revenge.util.filepicker.AttachmentSource
 import chat.schildi.resources.ComposableStringHolder
 import chat.schildi.resources.toStringHolder
 import com.beeper.android.messageformat.InlineImageInfo
@@ -127,7 +128,7 @@ interface ComposerViewModel {
     fun toggleStickerMode()
     fun sendMessage(context: ActionContext): ActionResult
     fun attachFile(context: ActionContext, path: String): Boolean
-    fun launchAttachmentPicker(context: ActionContext): ActionResult
+    fun launchAttachmentPicker(context: ActionContext, source: AttachmentSource = AttachmentSource.FILE): ActionResult
     fun clearAttachment(): ActionResult
     fun clearComposer(clearHistory: Boolean = false): ActionResult
     fun onConfirmSuggestion(suggestion: ComposerSuggestion): Boolean

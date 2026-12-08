@@ -6,6 +6,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import chat.schildi.lib.preferences.AbstractScPref
 import chat.schildi.lib.preferences.ScBoolPref
 import chat.schildi.lib.preferences.ScPref
@@ -34,11 +35,13 @@ import kotlinx.coroutines.flow.map
 import shire.res.generated.resources.Res
 import shire.res.generated.resources.command_setting_set_to
 import java.io.File
+import java.util.Base64
 import kotlin.collections.set
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 
 const val SETTINGS_MESSAGE_ID = "setSetting"
+internal const val QUICK_REACTION_COUNT = 5
 
 interface ScRevengePreferencesStore : ScPreferencesStore {
     suspend fun handleSetAction(context: ActionContext?, args: List<String>): ActionResult
@@ -62,6 +65,24 @@ class DefaultScPreferencesStore() : ScRevengePreferencesStore {
 
     // When listening to the settings flow, we want an appropriate initial value
     private val settingsCache = mutableMapOf<String, Any>()
+
+    internal fun recentReactionEmojis(sessionId: String): Flow<List<String>> {
+        val key = recentReactionKey(sessionId)
+        return store.data.map { prefs -> prefs[key]?.split(' ').orEmpty() }.distinctUntilChanged()
+    }
+
+    internal suspend fun recordReactionEmoji(sessionId: String, emoji: String) {
+        val key = recentReactionKey(sessionId)
+        store.edit { prefs ->
+            val previous = prefs[key]?.split(' ').orEmpty()
+            prefs[key] = (listOf(emoji) + previous).distinct().take(QUICK_REACTION_COUNT).joinToString(" ")
+        }
+    }
+
+    private fun recentReactionKey(sessionId: String): Preferences.Key<String> {
+        val accountKey = Base64.getUrlEncoder().withoutPadding().encodeToString(sessionId.toByteArray())
+        return stringPreferencesKey("recentReactionEmojis_$accountKey")
+    }
 
     override suspend fun <T>setSetting(scPref: ScPref<T>, value: T) {
         val key = scPref.key ?: return

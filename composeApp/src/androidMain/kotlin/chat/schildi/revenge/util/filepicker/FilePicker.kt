@@ -4,9 +4,12 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.activity.ComponentActivity
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import chat.schildi.revenge.RevengeApplication
 import chat.schildi.revenge.WindowId
+import chat.schildi.revenge.actions.fileProviderAuthority
 import chat.schildi.revenge.androidWindowManager
 import chat.schildi.revenge.util.StartupCacheCleaner
 import chat.schildi.revenge.util.toSafeFilename
@@ -21,22 +24,59 @@ import kotlin.coroutines.resume
 import kotlin.uuid.Uuid
 
 actual object FilePicker {
-    actual suspend fun requestFilePicker(title: String, windowId: WindowId): Result<FilePickerResult?> {
+    actual val supportsMediaSources = true
+
+    actual suspend fun requestFilePicker(
+        title: String,
+        windowId: WindowId,
+        source: AttachmentSource,
+    ): Result<FilePickerResult?> {
         return try {
-            val uri = withContext(Dispatchers.Main.immediate) {
-                val activity = androidWindowManager.getActivity(windowId)
-                    ?: error("The window is not attached to an Android activity")
-                activity.filePickerLauncher.requestDocument()
-            }
-            if (uri == null) {
-                Result.success(null)
-            } else {
-                copyUriToCache(uri)
+            when (source) {
+                AttachmentSource.FILE, AttachmentSource.GALLERY -> {
+                    val uri = requestUri(windowId, source)
+                    if (uri == null) Result.success(null) else copyUriToCache(uri)
+                }
+                AttachmentSource.CAMERA_PHOTO -> capture(windowId, source, "photo.jpg", "image/jpeg")
+                AttachmentSource.CAMERA_VIDEO -> capture(windowId, source, "video.mp4", "video/mp4")
             }
         } catch (exception: CancellationException) {
             throw exception
         } catch (throwable: Throwable) {
             Result.failure(throwable)
+        }
+    }
+
+    private suspend fun requestUri(
+        windowId: WindowId,
+        source: AttachmentSource,
+        outputUri: Uri? = null,
+    ): Uri? = withContext(Dispatchers.Main.immediate) {
+        val activity = androidWindowManager.getActivity(windowId)
+            ?: error("The window is not attached to an Android activity")
+        activity.filePickerLauncher.request(source, outputUri)
+    }
+
+    private suspend fun capture(
+        windowId: WindowId,
+        source: AttachmentSource,
+        filename: String,
+        mimeType: String,
+    ): Result<FilePickerResult?> = withContext(Dispatchers.IO) {
+        val importDir = ComposerAttachmentCache.createImportDir()
+        val destination = File(importDir, filename)
+        var keepFile = false
+        try {
+            val application = RevengeApplication.instance
+            val uri = FileProvider.getUriForFile(application, application.fileProviderAuthority, destination)
+            if (requestUri(windowId, source, uri) == null) {
+                return@withContext Result.success(null)
+            }
+            check(destination.length() > 0) { "The camera did not save the capture" }
+            keepFile = true
+            Result.success(FilePickerResult(destination, mimeType, isAppOwned = true))
+        } finally {
+            if (!keepFile) importDir.deleteRecursively()
         }
     }
 
@@ -118,36 +158,59 @@ internal object ComposerAttachmentCache {
 }
 
 internal class AndroidFilePickerLauncher(activity: ComponentActivity) {
-    private var pendingRequest: CancellableContinuation<Uri?>? = null
-    private val launcher = activity.registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        takePendingRequest()?.resume(uri)
+    private data class PendingRequest(
+        val source: AttachmentSource,
+        val outputUri: Uri?,
+        val continuation: CancellableContinuation<Uri?>,
+    )
+
+    // ActivityResult callbacks, requests and close all run on the activity's main thread.
+    private var pendingRequest: PendingRequest? = null
+    private val documentLauncher = activity.registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        takePendingRequest(AttachmentSource.FILE)?.continuation?.resume(uri)
+    }
+    private val galleryLauncher = activity.registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        takePendingRequest(AttachmentSource.GALLERY)?.continuation?.resume(uri)
+    }
+    private val photoLauncher = activity.registerForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        finishCapture(AttachmentSource.CAMERA_PHOTO, saved)
+    }
+    private val videoLauncher = activity.registerForActivityResult(ActivityResultContracts.CaptureVideo()) { saved ->
+        finishCapture(AttachmentSource.CAMERA_VIDEO, saved)
     }
 
-    suspend fun requestDocument(): Uri? = suspendCancellableCoroutine { continuation ->
-        synchronized(this) {
-            check(pendingRequest == null) { "An attachment picker is already open for this window" }
-            pendingRequest = continuation
-        }
-        continuation.invokeOnCancellation {
-            synchronized(this) {
-                if (pendingRequest === continuation) pendingRequest = null
-            }
-        }
+    suspend fun request(source: AttachmentSource, outputUri: Uri?): Uri? = suspendCancellableCoroutine { continuation ->
+        check(pendingRequest == null) { "An attachment picker is already open for this window" }
+        pendingRequest = PendingRequest(source, outputUri, continuation)
         try {
-            launcher.launch("*/*")
-        } catch (throwable: Throwable) {
-            synchronized(this) {
-                if (pendingRequest === continuation) pendingRequest = null
+            when (source) {
+                AttachmentSource.FILE -> documentLauncher.launch("*/*")
+                AttachmentSource.GALLERY -> galleryLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                )
+                AttachmentSource.CAMERA_PHOTO -> photoLauncher.launch(requireNotNull(outputUri))
+                AttachmentSource.CAMERA_VIDEO -> videoLauncher.launch(requireNotNull(outputUri))
             }
+        } catch (throwable: Throwable) {
+            pendingRequest = null
             continuation.resumeWith(Result.failure(throwable))
         }
     }
 
     fun close() {
-        takePendingRequest()?.cancel(CancellationException("The attachment picker activity was destroyed"))
+        val request = pendingRequest
+        pendingRequest = null
+        request?.continuation?.cancel(CancellationException("The attachment picker activity was destroyed"))
     }
 
-    private fun takePendingRequest(): CancellableContinuation<Uri?>? = synchronized(this) {
-        pendingRequest.also { pendingRequest = null }
+    private fun finishCapture(source: AttachmentSource, saved: Boolean) {
+        val request = takePendingRequest(source) ?: return
+        request.continuation.resume(request.outputUri.takeIf { saved })
+    }
+
+    private fun takePendingRequest(source: AttachmentSource): PendingRequest? {
+        val request = pendingRequest?.takeIf { it.source == source } ?: return null
+        pendingRequest = null
+        return request
     }
 }

@@ -12,7 +12,13 @@ import java.awt.Frame
 
 actual object FilePicker {
 
-    actual suspend fun requestFilePicker(title: String, windowId: WindowId): Result<FilePickerResult?> = when (SystemInfo.getOs()) {
+    actual val supportsMediaSources = false
+
+    actual suspend fun requestFilePicker(
+        title: String,
+        windowId: WindowId,
+        source: AttachmentSource,
+    ): Result<FilePickerResult?> = when (SystemInfo.getOs()) {
         OperatingSystem.Linux -> runCatching {
             FreedesktopPortal.requestFile(title)?.let(::FilePickerResult)
         }

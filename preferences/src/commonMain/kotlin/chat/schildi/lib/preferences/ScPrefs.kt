@@ -110,6 +110,7 @@ import shire.res.generated.resources.pref_preferred_message_format_title
 import shire.res.generated.resources.pref_render_scale
 import shire.res.generated.resources.pref_send_typing_notice_summary
 import shire.res.generated.resources.pref_send_typing_notice_title
+import shire.res.generated.resources.pref_show_message_authenticity_warnings_title
 import shire.res.generated.resources.pref_show_dev_infos_summary
 import shire.res.generated.resources.pref_show_dev_infos_title
 import shire.res.generated.resources.pref_theme_follow_system_summary
@@ -461,8 +462,9 @@ object ScPrefs {
 
     // Timeline
     val THREAD_REPLIES_IN_MAIN_TIMELINE = ScBoolPref("THREAD_REPLIES_IN_MAIN_TIMELINE", true, Res.string.pref_threaded_replies_in_main_timeline_title, Res.string.pref_threaded_replies_in_main_timeline_summary)
-    val HIDE_MESSAGE_AUTHENTICITY_WARNINGS_IN_BRIDGED_CHATS = ScBoolPref("HIDE_MESSAGE_AUTHENTICITY_WARNINGS_IN_BRIDGED_CHATS", false, Res.string.pref_hide_message_authenticity_warnings_in_bridged_chats_title, Res.string.pref_hide_message_authenticity_warnings_in_bridged_chats_summary)
-    val HIDE_AUTHENTICITY_NOT_GUARANTEED = ScBoolPref("HIDE_AUTHENTICITY_NOT_GUARANTEED", false, Res.string.pref_hide_message_authenticity_not_guaranteed_title, Res.string.pref_hide_message_authenticity_not_guaranteed_summary)
+    val SHOW_MESSAGE_AUTHENTICITY_WARNINGS = ScBoolPref("SHOW_MESSAGE_AUTHENTICITY_WARNINGS", false, Res.string.pref_show_message_authenticity_warnings_title)
+    val HIDE_MESSAGE_AUTHENTICITY_WARNINGS_IN_BRIDGED_CHATS = ScBoolPref("HIDE_MESSAGE_AUTHENTICITY_WARNINGS_IN_BRIDGED_CHATS", false, Res.string.pref_hide_message_authenticity_warnings_in_bridged_chats_title, Res.string.pref_hide_message_authenticity_warnings_in_bridged_chats_summary, dependencies = SHOW_MESSAGE_AUTHENTICITY_WARNINGS.asDependencies())
+    val HIDE_AUTHENTICITY_NOT_GUARANTEED = ScBoolPref("HIDE_AUTHENTICITY_NOT_GUARANTEED", false, Res.string.pref_hide_message_authenticity_not_guaranteed_title, Res.string.pref_hide_message_authenticity_not_guaranteed_summary, dependencies = SHOW_MESSAGE_AUTHENTICITY_WARNINGS.asDependencies())
     val VIEW_HIDDEN_EVENTS = ScBoolPref("VIEW_HIDDEN_EVENTS", false, Res.string.pref_view_hidden_events_title, Res.string.pref_view_hidden_events_summary)
     val VIEW_REDACTIONS = ScBoolPref("VIEW_REDACTIONS", false, Res.string.pref_view_redactions_title, dependencies = listOf(VIEW_HIDDEN_EVENTS.toDependency(expect = false)), disabledValue = true)
     val VIEW_MEMBERSHIP_EVENTS_IN_PUBLIC_ROOMS = ScBoolPref("VIEW_MEMBERSHIP_EVENTS_IN_PUBLIC_ROOMS", true, Res.string.pref_view_membership_events_in_public_rooms_title, Res.string.pref_view_membership_events_in_public_rooms_summary, dependencies = listOf(VIEW_HIDDEN_EVENTS.toDependency(expect = false)), disabledValue = true)
@@ -507,13 +509,13 @@ object ScPrefs {
     )
     val MESSAGE_SWIPE_ACTION_LEFT = ScStringListPref(
         "MESSAGE_SWIPE_ACTION_LEFT",
-        MessageSwipeAction.NONE.name,
+        if (scPrefPlatformSupport.preferTouch) MessageSwipeAction.REPLY.name else MessageSwipeAction.NONE.name,
         messageSwipeActionEntries,
         Res.string.pref_message_swipe_action_left_title,
     )
     val MESSAGE_SWIPE_ACTION_RIGHT = ScStringListPref(
         "MESSAGE_SWIPE_ACTION_RIGHT",
-        if (scPrefPlatformSupport.preferTouch) MessageSwipeAction.REPLY.name else MessageSwipeAction.NONE.name,
+        if (scPrefPlatformSupport.preferTouch) MessageSwipeAction.COPY_EVENT_ID.name else MessageSwipeAction.NONE.name,
         messageSwipeActionEntries,
         Res.string.pref_message_swipe_action_right_title,
     )
@@ -583,7 +585,7 @@ object ScPrefs {
 
     // Composer
     val AUTO_HIDE_COMPOSER = ScBoolPref("AUTO_HIDE_COMPOSER", false, Res.string.pref_auto_hide_composer_title, Res.string.pref_auto_hide_composer_summary, dependencies = MINIMAL_MODE.asDependencies(), supportedOnPlatform = scPrefPlatformSupport.desktopOnly)
-    val SEND_TYPING_NOTICE = ScBoolPref("SEND_TYPING_NOTICE", true, Res.string.pref_send_typing_notice_title, Res.string.pref_send_typing_notice_summary)
+    val SEND_TYPING_NOTICE = ScBoolPref("SEND_TYPING_NOTICE", false, Res.string.pref_send_typing_notice_title, Res.string.pref_send_typing_notice_summary)
     val DISABLE_SEND_TYPING_NOTICE_IN_PUBLIC_ROOMS = ScBoolPref("DISABLE_SEND_TYPING_NOTICE_IN_PUBLIC_ROOMS", false, Res.string.pref_disable_typing_notice_in_public_rooms_title, Res.string.pref_disable_typing_notice_in_public_rooms_summary, dependencies = SEND_TYPING_NOTICE.asDependencies())
 
     // Misc
@@ -704,6 +706,7 @@ object ScPrefs {
                 URL_PREVIEWS_REQUIRE_EXPLICIT_LINKS,
             )),
             ScPrefCategory("MESSAGE_AUTHENTICITY", Res.string.pref_category_message_authenticity_warnings, null, listOf(
+                SHOW_MESSAGE_AUTHENTICITY_WARNINGS,
                 HIDE_AUTHENTICITY_NOT_GUARANTEED,
                 HIDE_MESSAGE_AUTHENTICITY_WARNINGS_IN_BRIDGED_CHATS,
             )),

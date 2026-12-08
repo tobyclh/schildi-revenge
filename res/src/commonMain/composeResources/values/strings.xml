@@ -111,6 +111,10 @@
     <string name="action_done">Done</string>
     <string name="action_processing_done">Done</string>
     <string name="action_add_attachment">Add attachment</string>
+    <string name="action_attachment_gallery">Send photo/video</string>
+    <string name="action_attachment_take_picture">Take picture</string>
+    <string name="action_attachment_record_video">Record video</string>
+    <string name="action_attachment_send_file">Send file</string>
     <string name="action_clear_attachment">Remove attachment</string>
     <string name="action_join">Join</string>
     <string name="action_reject">Reject</string>
@@ -134,6 +138,7 @@
     <string name="action_reply">Reply</string>
     <string name="action_edit">Edit</string>
     <string name="action_react">React</string>
+    <string name="action_react_with_emoji">React with %1$s</string>
     <string name="action_vote">Vote</string>
     <string name="action_end_poll">End poll</string>
     <string name="action_view">View</string>
@@ -526,6 +531,7 @@
     <string name="pref_allow_live_timeline_merge_summary">Avoid jumpy timelines on scroll to bottom from a focused event</string>
     <string name="pref_force_fcm_distributor_title">Force FCM distributor</string>
     <string name="pref_force_fcm_distributor_summary">Use the built-in FCM distributor even when another UnifiedPush distributor is available. Will only apply to new registrations.</string>
+    <string name="pref_show_message_authenticity_warnings_title">Show message authenticity warnings</string>
     <string name="pref_hide_message_authenticity_not_guaranteed_title">Hide "message authenticity not guaranteed" warnings</string>
     <string name="pref_hide_message_authenticity_not_guaranteed_summary">Do not show the warning icon next to the timestamp if the message authenticity cannot be guaranteed</string>
     <string name="pref_hide_message_authenticity_warnings_in_bridged_chats_title">Hide message authenticity warnings in bridged chats</string>

@@ -3,8 +3,12 @@ package chat.schildi.revenge.compose.destination.conversation.event
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
@@ -13,6 +17,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
 import chat.schildi.revenge.Dimens
 import chat.schildi.revenge.actions.ActionContext
 import chat.schildi.revenge.actions.ActionResult
@@ -49,6 +57,10 @@ import io.element.android.libraries.matrix.api.timeline.item.event.MessageConten
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageTypeWithAttachment
 import io.element.android.libraries.matrix.api.timeline.item.event.UnknownContent
 import kotlinx.collections.immutable.ImmutableMap
+import kotlinx.collections.immutable.persistentListOf
+import org.jetbrains.compose.resources.stringResource
+import shire.res.generated.resources.Res
+import shire.res.generated.resources.action_react_with_emoji
 import kotlin.math.min
 import kotlin.uuid.Uuid
 
@@ -82,6 +94,14 @@ fun EventRow(
     }
     val roomPermissions = viewModel.roomPermissions.collectAsState().value
     val currentThreadId = LocalThreadId.current
+    val reactionHeader: (@Composable () -> Unit)? =
+        if (roomPermissions?.canSendReactions == true && event.content is MessageContent &&
+            (event.eventId != null || event.transactionId != null)
+        ) {
+            { QuickReactionRow(viewModel, event, focusId) }
+        } else {
+            null
+        }
     WithContextMenu(
         focusId,
         event.contextMenu(
@@ -91,6 +111,7 @@ fun EventRow(
             messageMetadata,
             currentThreadId,
         ),
+        header = reactionHeader,
     ) { openContextMenu ->
         Column(
             modifier
@@ -156,6 +177,29 @@ fun EventRow(
             )
         }
     }
+}
+
+@Composable
+private fun QuickReactionRow(viewModel: ConversationViewModel, event: EventTimelineItem, focusId: Uuid) {
+    val emojis = viewModel.quickReactionEmojis.collectAsState().value
+    val keyHandler = LocalKeyboardActionHandler.current
+    Row(Modifier.padding(horizontal = 8.dp)) {
+        for (emoji in emojis) {
+            val reacted = event.reactions.any { it.key == emoji && it.senders.any { sender -> sender.senderId == viewModel.sessionId } }
+            val label = stringResource(Res.string.action_react_with_emoji, emoji)
+            IconToggleButton(
+                checked = reacted,
+                onCheckedChange = {
+                    keyHandler.handleAction(focusId, Action.Event.ToggleReactionKey, persistentListOf(emoji))
+                    keyHandler.dismissContextMenu(focusId)
+                },
+                modifier = Modifier.semantics { contentDescription = label },
+            ) {
+                Text(emoji, style = MaterialTheme.typography.headlineSmall, fontFamily = FontFamily.Default)
+            }
+        }
+    }
+    HorizontalDivider()
 }
 
 @Composable
