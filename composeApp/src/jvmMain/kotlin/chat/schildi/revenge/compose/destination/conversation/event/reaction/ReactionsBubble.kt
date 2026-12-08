@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import chat.schildi.revenge.Destination
 import chat.schildi.revenge.Dimens
 import chat.schildi.revenge.actions.FocusRole
 import chat.schildi.revenge.actions.InteractionAction
@@ -42,6 +43,7 @@ fun ReactionsBubble(
     modifier: Modifier = Modifier
 ) {
     val focusId = rememberFocusId()
+    val eventId = eventOrTransactionId.eventId
     val userTimestamps = remember(reaction, roomMembersById) {
         reaction.senders.map { sender ->
             val member = roomMembersById[sender.senderId]
@@ -59,6 +61,7 @@ fun ReactionsBubble(
         users = userTimestamps,
         modifier = modifier,
         tooltipPrefix = reaction.shortcode?.plus(" ") ?: "",
+        showTimestampMenu = eventId == null,
         leadingItemContent = {
             ReactionContent(
                 reaction.key,
@@ -93,7 +96,13 @@ fun ReactionsBubble(
                         primaryAction = InteractionAction.Invoke {
                             viewModel.toggleReaction(eventOrTransactionId, reaction.key)
                         },
-                        secondaryAction = InteractionAction.ContextMenu(focusId, null),
+                        secondaryAction = if (eventId != null) {
+                            InteractionAction.Navigate {
+                                Destination.MessageReactions(viewModel.sessionId, viewModel.roomId, eventId)
+                            }
+                        } else {
+                            InteractionAction.ContextMenu(focusId, null)
+                        },
                         copyActions = plainTextCopyAction { reaction.key },
                     ),
                 )

@@ -98,7 +98,6 @@
     <string name="action_edit">编辑</string>
     <string name="action_react">表情回复</string>
     <string name="action_view">查看</string>
-    <string name="action_view_reactions">查看表情回复</string>
     <string name="action_view_read_receipts">查看已读列表</string>
     <string name="action_view_user">查看该用户</string>
     <string name="action_copy_body">复制文本</string>

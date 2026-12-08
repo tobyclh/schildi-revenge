@@ -11,7 +11,6 @@ import androidx.compose.material.icons.filled.CopyAll
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.EmojiPeople
 import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.HowToVote
 import androidx.compose.material.icons.filled.Navigation
@@ -55,6 +54,7 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import shire.res.generated.resources.Res
 import shire.res.generated.resources.action_copy_body
+import shire.res.generated.resources.action_copy_event_id
 import shire.res.generated.resources.action_copy_event_source
 import shire.res.generated.resources.action_download
 import shire.res.generated.resources.action_download_and_open
@@ -70,7 +70,6 @@ import shire.res.generated.resources.action_redact
 import shire.res.generated.resources.action_reply
 import shire.res.generated.resources.action_thread
 import shire.res.generated.resources.action_view_event_source
-import shire.res.generated.resources.action_view_reactions
 import shire.res.generated.resources.action_view_read_receipts
 import shire.res.generated.resources.action_view_user
 import shire.res.generated.resources.action_vote
@@ -141,13 +140,6 @@ fun EventTimelineItem.contextMenu(
             keyboardShortcut = Key.C,
         ).takeIf { messageContent != null && permissions?.canSendReactions ?: false },
         ContextMenuActionEntry(
-            Res.string.action_view_reactions.toStringHolder(),
-            rememberVectorPainter(Icons.Default.EmojiPeople),
-            Action.Navigation.NavigateAuto,
-            actionArgs = persistentListOf(DestinationEnum.MessageReactions.destName, sessionId.value, roomId.value, eventId?.value ?: ""),
-            keyboardShortcut = Key.V,
-        ).takeIf { reactions.isNotEmpty() && eventId != null },
-        ContextMenuActionEntry(
             Res.string.action_view_read_receipts.toStringHolder(),
             rememberVectorPainter(Icons.Default.Visibility),
             Action.Navigation.NavigateAuto,
@@ -167,6 +159,11 @@ fun EventTimelineItem.contextMenu(
             Action.Event.CopyContent,
             keyboardShortcut = Key.Y,
         ).takeIf { messageMetadata?.preFormattedContent != null },
+        ContextMenuActionEntry(
+            Res.string.action_copy_event_id.toStringHolder(),
+            rememberVectorPainter(Icons.Default.ContentCopy),
+            Action.Event.CopyEventId,
+        ).takeIf { eventId != null },
         ContextMenuSubmenuEntry(
             Res.string.action_mark_as_read.toStringHolder(),
             rememberVectorPainter(Icons.Default.Visibility),

@@ -118,7 +118,6 @@
     <string name="action_react">Reager</string>
     <string name="action_vote">Stem</string>
     <string name="action_end_poll">Avslutt meiningsmåling</string>
-    <string name="action_view_reactions">Vis reaksjonar</string>
     <string name="action_view_read_receipts">Vis lesestadfestingar</string>
     <string name="action_view_user">Vis brukar</string>
     <string name="action_copy_body">Kopier tekst</string>

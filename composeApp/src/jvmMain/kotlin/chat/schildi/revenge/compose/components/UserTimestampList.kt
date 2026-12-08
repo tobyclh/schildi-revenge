@@ -56,6 +56,7 @@ fun <T>WithUserTimestampListPopup(
     leadingItemContent: @Composable (T) -> Unit = {},
     trailingItemContent: @Composable (T) -> Unit = {},
     tooltipPrefix: String = "",
+    showTimestampMenu: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     WithTooltip(
@@ -64,17 +65,21 @@ fun <T>WithUserTimestampListPopup(
         isPersistent = true,
         hoverOnly = true,
     ) {
-        WithContextMenu(
-            focusId = focusId,
-            popupContent = {
-                UserTimestampList(
-                    users = users,
-                    leadingItemContent = leadingItemContent,
-                    trailingItemContent = trailingItemContent,
-                )
-            },
-            content = content,
-        )
+        if (showTimestampMenu) {
+            WithContextMenu(
+                focusId = focusId,
+                popupContent = {
+                    UserTimestampList(
+                        users = users,
+                        leadingItemContent = leadingItemContent,
+                        trailingItemContent = trailingItemContent,
+                    )
+                },
+                content = content,
+            )
+        } else {
+            content()
+        }
     }
 }
 

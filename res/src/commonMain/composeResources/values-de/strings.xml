@@ -40,7 +40,6 @@
     <string name="action_reply">Antworten</string>
     <string name="action_edit">Bearbeiten</string>
     <string name="action_react">Reagieren</string>
-    <string name="action_view_reactions">Reaktionen anzeigen</string>
     <string name="action_copy_body">Text kopieren</string>
     <string name="action_navigate_in_current">Im aktuellen Fenster öffnen</string>
     <string name="action_navigate_in_new_window">In einem neuen Fenster öffnen</string>
