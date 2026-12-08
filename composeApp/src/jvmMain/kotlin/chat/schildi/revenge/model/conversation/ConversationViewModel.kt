@@ -37,6 +37,7 @@ import chat.schildi.revenge.actions.RoomContextSuggestionsProvider
 import chat.schildi.revenge.actions.UserIdSuggestion
 import chat.schildi.revenge.actions.UserIdSuggestionsProvider
 import chat.schildi.revenge.actions.execute
+import chat.schildi.revenge.actions.importClipboardAttachment
 import chat.schildi.revenge.actions.launchActionAsync
 import chat.schildi.revenge.actions.mapActionResult
 import chat.schildi.revenge.actions.orActionInapplicable
@@ -1950,17 +1951,15 @@ class ConversationViewModel(
                     if (DraftRepo.isSendInProgress(draftKey) || composerState.value !is DraftValue) {
                         return@run ActionResult.Inapplicable
                     }
-                    val files = getFilesFromClipboard()
-                    if (files.isEmpty() || files.size > 1) {
-                        ActionResult.Inapplicable
-                    } else {
-                        launchActionAsync(
-                            "addAttachment",
-                            viewModelScope,
-                            Dispatchers.IO,
-                            "addAttachment",
-                        ) {
-                            loadAttachmentFileIntoComposer(files[0])
+                    val importAttachment = getClipboardAttachment() ?: return@run ActionResult.Inapplicable
+                    launchActionAsync(
+                        "addAttachment",
+                        viewModelScope,
+                        Dispatchers.IO,
+                        "addAttachment",
+                    ) {
+                        importClipboardAttachment(importAttachment) { attachment ->
+                            loadAttachmentFileIntoComposer(attachment.file, attachment.mimeType, attachment.isAppOwned)
                         }
                     }
                 }

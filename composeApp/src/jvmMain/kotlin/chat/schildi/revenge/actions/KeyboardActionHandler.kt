@@ -97,6 +97,7 @@ import chat.schildi.revenge.toPrettyJson
 import chat.schildi.revenge.util.ExternalViewCache
 import chat.schildi.revenge.util.MimeUtil
 import chat.schildi.revenge.util.filepicker.FilePicker
+import chat.schildi.revenge.util.filepicker.FilePickerResult
 import chat.schildi.revenge.util.matrix.MatrixLinkPatterns
 import chat.schildi.revenge.util.matrix.updateAccountData
 import chat.schildi.revenge.util.tryOrNull
@@ -166,8 +167,6 @@ import shire.res.generated.resources.command_not_applicable
 import shire.res.generated.resources.command_not_found
 import shire.res.generated.resources.toast_bug_report_progress
 import shire.res.generated.resources.toast_room_created
-import java.awt.Toolkit
-import java.awt.datatransfer.DataFlavor
 import java.io.File
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
@@ -1307,8 +1306,8 @@ class KeyboardActionHandler(
             this@KeyboardActionHandler.copyToClipboard(this, content, description)
         override fun viewInExternalApp(content: String, fileExtension: String) =
             this@KeyboardActionHandler.viewInExternalApp(this, content, fileExtension)
-        override fun getFilesFromClipboard() = this@KeyboardActionHandler.getFilesFromClipboard()
-        override fun getStringFromClipboard() = this@KeyboardActionHandler.getStringFromClipboard()
+        override fun getClipboardAttachment() = platformClipboardAttachment(platformContext)
+        override fun getStringFromClipboard() = platformClipboardText(platformContext)
         override fun openLink(uri: String): ActionResult =
             this@KeyboardActionHandler.openLink(uri)
         override fun focusByRole(role: FocusRole) =
@@ -1715,25 +1714,22 @@ class KeyboardActionHandler(
                     ActionResult.Success()
                 }
                 Action.ImageEditAble.PasteFromClipboard -> {
-                    val mxc = getStringFromClipboard()?.takeIf { it.startsWith("mxc://") }
+                    val mxc = context.getStringFromClipboard()?.takeIf { it.startsWith("mxc://") }
                     if (mxc != null) {
                         editActions.updateEcho { EditImageValue.Remote(MediaSource(mxc)) }
                         return ActionResult.Success()
                     }
-                    val files = getFilesFromClipboard()
-                    if (files.isEmpty() || files.size > 1) {
-                        ActionResult.Inapplicable
-                    } else {
-                        context.launchActionAsync(
-                            "pasteImage",
-                            scope,
-                            Dispatchers.IO,
-                            "pasteImage",
-                        ) {
-                            setLocalImage(files[0], isAppOwned = false)
+                    val importAttachment = context.getClipboardAttachment() ?: return ActionResult.Inapplicable
+                    context.launchActionAsync(
+                        "pasteImage",
+                        scope,
+                        Dispatchers.IO,
+                        "pasteImage",
+                    ) {
+                        importClipboardAttachment(importAttachment) { attachment ->
+                            setLocalImage(attachment.file, attachment.isAppOwned)
                         }
                     }
-
                 }
             }
         }
@@ -3300,29 +3296,6 @@ class KeyboardActionHandler(
         }
     }
 
-    fun getStringFromClipboard(): String? {
-        val systemClipboard = Toolkit.getDefaultToolkit().systemClipboard
-        val contents = systemClipboard.getContents(null) ?: return null
-
-        return if (contents.isDataFlavorSupported(DataFlavor.stringFlavor)) {
-            contents.getTransferData(DataFlavor.stringFlavor) as? String
-        } else {
-            null
-        }
-    }
-
-    fun getFilesFromClipboard(): List<File> {
-        val systemClipboard = Toolkit.getDefaultToolkit().systemClipboard
-        val contents = systemClipboard.getContents(null) ?: return emptyList()
-
-        return if (contents.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
-            @Suppress("UNCHECKED_CAST")
-            contents.getTransferData(DataFlavor.javaFileListFlavor) as? List<File> ?: emptyList()
-        } else {
-            emptyList()
-        }
-    }
-
     fun openLink(uri: String): ActionResult {
         if (uri.startsWith("matrix:")) {
             MatrixLinkPatterns.parseMatrixLink(uri)?.let {
@@ -3913,7 +3886,7 @@ interface ActionContext {
     fun dismissMessage(uniqueId: String)
     fun copyToClipboard(content: String, description: ComposableStringHolder? = null): ActionResult
     fun viewInExternalApp(content: String, fileExtension: String = ".txt"): ActionResult
-    fun getFilesFromClipboard(): List<File>
+    fun getClipboardAttachment(): (suspend () -> Result<FilePickerResult>)?
     fun getStringFromClipboard(): String?
     fun openLink(uri: String): ActionResult
     fun focusByRole(role: FocusRole): Boolean
