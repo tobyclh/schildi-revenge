@@ -313,8 +313,10 @@ abstract class SyncLinuxPackageRootTask : DefaultTask() {
         applicationsDir.resolve("$packageName.desktop").writeText(visibleEntry)
         applicationsDir.resolve("$xWaylandDesktopId.desktop").writeText(
             buildString {
-                append(visibleEntry.trimEnd())
-                appendLine()
+                // Keep the XWayland alias without competing with the visible launcher for GNOME window matching.
+                visibleEntry.trimEnd().lineSequence()
+                    .filterNot { it.startsWith("StartupWMClass=") }
+                    .forEach { appendLine(it) }
                 appendLine("NoDisplay=true")
             }
         )
