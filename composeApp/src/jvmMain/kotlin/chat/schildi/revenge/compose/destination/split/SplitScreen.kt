@@ -1,24 +1,16 @@
 package chat.schildi.revenge.compose.destination.split
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import chat.schildi.lib.preferences.ScPrefs
-import chat.schildi.revenge.preferences.value
 import chat.schildi.revenge.compose.DestinationContent
 import chat.schildi.revenge.Destination
 import chat.schildi.revenge.DestinationStateHolder
-import chat.schildi.revenge.Dimens
 import chat.schildi.revenge.LocalDestinationState
 import chat.schildi.revenge.actions.FocusRole
 import chat.schildi.revenge.actions.HierarchicalKeyboardActionProvider
@@ -32,16 +24,6 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlin.uuid.Uuid
 
-enum class SplitRole {
-    Start,
-    End,
-    Top,
-    Bottom,
-    Singular,
-    Horizontal,
-    Vertical,
-}
-
 @Composable
 fun SplitHorizontal(
     destination: Destination.SplitHorizontal,
@@ -49,7 +31,8 @@ fun SplitHorizontal(
     contentModifier: Modifier = Modifier,
 ) {
     AdaptiveRow(
-        modifier.safeDrawingPadding().then(contentModifier).fillMaxSize(),
+        paneCount = 2,
+        modifier = modifier.safeDrawingPadding().then(contentModifier).fillMaxSize(),
     ) {
         val primaryFocusId = rememberFocusId()
         val secondaryFocusId = rememberFocusId()
@@ -59,7 +42,6 @@ fun SplitHorizontal(
         )
         SplitScreenDestination(
             focusId = primaryFocusId,
-            splitRole = SplitRole.Start,
             destinationHolder = destination.primary,
             actionProvider = splitKeyboardActionProvider(true),
             meta = MultiPaneMeta(
@@ -70,7 +52,6 @@ fun SplitHorizontal(
         )
         SplitScreenDestination(
             focusId = secondaryFocusId,
-            splitRole = SplitRole.End,
             destinationHolder = destination.secondary,
             actionProvider = splitKeyboardActionProvider(false),
             meta = MultiPaneMeta(
@@ -89,7 +70,8 @@ fun SplitVertical(
     contentModifier: Modifier = Modifier,
 ) {
     AdaptiveColumn(
-        modifier.safeDrawingPadding().then(contentModifier).fillMaxSize(),
+        paneCount = 2,
+        modifier = modifier.safeDrawingPadding().then(contentModifier).fillMaxSize(),
     ) {
         val primaryFocusId = rememberFocusId()
         val secondaryFocusId = rememberFocusId()
@@ -99,7 +81,6 @@ fun SplitVertical(
         )
         SplitScreenDestination(
             focusId = primaryFocusId,
-            splitRole = SplitRole.Top,
             destinationHolder = destination.primary,
             actionProvider = splitKeyboardActionProvider(true),
             meta = MultiPaneMeta(
@@ -110,7 +91,6 @@ fun SplitVertical(
         )
         SplitScreenDestination(
             focusId = secondaryFocusId,
-            splitRole = SplitRole.Bottom,
             destinationHolder = destination.secondary,
             actionProvider = splitKeyboardActionProvider(false),
             meta = MultiPaneMeta(
@@ -125,26 +105,18 @@ fun SplitVertical(
 @Composable
 fun SplitScreenDestination(
     focusId: Uuid,
-    splitRole: SplitRole,
     destinationHolder: DestinationStateHolder,
     modifier: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
     actionProvider: HierarchicalKeyboardActionProvider,
     meta: MultiPaneMeta,
 ) {
-    val keyHandler = LocalKeyboardActionHandler.current
-    val focusedContainers = keyHandler.currentFocusedNestingDestinations.collectAsState(persistentListOf())
-    val isActive = focusedContainers.value.firstOrNull() == focusId
-    // Actual content
     FlatFocusContainer(
         LocalKeyboardActionProvider provides actionProvider,
         LocalMultiPaneMeta provides meta,
         role = FocusRole.NESTING_DESTINATION_ROOT_CONTAINER,
         focusId = focusId,
-        modifier = modifier.splitContainerDecoration(
-            isActive,
-            splitRole,
-        ),
+        modifier = modifier,
     ) { modifier ->
         DestinationContent(destinationHolder, modifier.then(contentModifier))
     }
@@ -174,36 +146,4 @@ fun PublishSplitDestinationTitle(
             parent?.publishTitle(title) { it == destination }
         }
     }
-}
-
-@Composable
-private fun Modifier.splitContainerDecoration(
-    isActive: Boolean,
-    splitRole: SplitRole,
-): Modifier {
-    if (splitRole == SplitRole.Singular) {
-        return this
-    }
-    val padding = Dimens.Split.outlineWidth
-    val halfPadding = padding / 2
-    val paddingValues = when (splitRole) {
-        SplitRole.Start -> PaddingValues(start = padding, top = padding, end = halfPadding, bottom = padding)
-        SplitRole.End -> PaddingValues(start = halfPadding, top = padding, end = padding, bottom = padding)
-        SplitRole.Top -> PaddingValues(start = padding, top = padding, end = padding, bottom = halfPadding)
-        SplitRole.Bottom -> PaddingValues(start = padding, top = halfPadding, end = padding, bottom = padding)
-        SplitRole.Horizontal -> PaddingValues(horizontal = halfPadding, vertical = padding)
-        SplitRole.Vertical -> PaddingValues(horizontal = padding, vertical = halfPadding)
-    }
-    val keyHandler = LocalKeyboardActionHandler.current
-    val renderActive = (keyHandler.keyboardPrimary.collectAsState().value || ScPrefs.FOCUS_FOLLOWS_MOUSE.value()) &&
-            keyHandler.isWindowsFocused.collectAsState().value
-    val outline = animateColorAsState(
-        if (isActive && renderActive) {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        } else {
-            MaterialTheme.colorScheme.outlineVariant
-        }
-    ).value
-    return border(color = outline, width = Dimens.Split.outlineWidth, shape = Dimens.Split.highlightShape)
-        .padding(paddingValues)
 }

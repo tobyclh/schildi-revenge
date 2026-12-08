@@ -848,9 +848,14 @@ class KeyboardActionHandler(
         }
     }
 
-    fun onPreviewKeyEvent(event: KeyEvent): Boolean {
+    fun onPreviewKeyEvent(event: KeyEvent): Boolean = onPreviewKeyEvent(event, suppressRepeat = false)
+
+    internal fun onPreviewKeyEvent(event: KeyEvent, suppressRepeat: Boolean): Boolean {
         val key = event.layoutAwareKey
         val trigger = event.toTrigger() ?: return false
+        if (suppressRepeat && event.type == KeyDown && pendingKeyTriggersInAction.containsKey(trigger)) {
+            return true
+        }
         val focused = currentFocused()
         val contextMenu = _currentOpenContextMenu.value
         val contextMenuEntries = contextMenu?.takeIf { keyboardPrimary.value }?.let {

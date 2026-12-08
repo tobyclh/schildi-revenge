@@ -186,6 +186,7 @@
     <string name="action_account_management">Manage accounts</string>
     <string name="action_view_event_source">View event source</string>
     <string name="action_copy_event_source">Copy event source</string>
+    <string name="action_copy_event_id">Copy event ID</string>
     <string name="action_create">Create</string>
     <string name="action_none">None</string>
     <string name="action_close_unread">Close unread</string>
@@ -607,6 +608,8 @@
 
     <string name="pref_compact_root_spaces_title">Compact root spaces</string>
     <string name="pref_compact_root_spaces_summary">Show icon without name for root spaces</string>
+    <string name="pref_vertical_space_bar_title">Vertical space bar</string>
+    <string name="pref_vertical_space_bar_summary">Show root space icons beside the inbox when there is enough room</string>
     <string name="pref_space_unread_counts_mode_title">Aggregated unread counts</string>
     <string name="pref_space_unread_counts_mode_messages">Count unread messages</string>
     <string name="pref_space_unread_counts_mode_chats">Count unread chats</string>

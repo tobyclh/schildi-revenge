@@ -230,6 +230,7 @@ fun ComposerRow(
                             },
                         )
                     }
+                    .interceptHardwareComposerEnter()
                     .onFocusChanged {
                         isFocused = it.isFocused
                     },

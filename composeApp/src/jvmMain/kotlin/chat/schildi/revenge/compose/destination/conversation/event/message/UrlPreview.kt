@@ -2,7 +2,6 @@ package chat.schildi.revenge.compose.destination.conversation.event.message
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,6 +37,7 @@ import chat.schildi.lib.preferences.ScPrefs
 import chat.schildi.revenge.preferences.value
 import chat.schildi.revenge.Dimens
 import chat.schildi.revenge.compose.components.thenIf
+import chat.schildi.revenge.compose.focus.clickableWithLongPress
 import chat.schildi.revenge.compose.media.rememberAnimatedImageTransform
 import chat.schildi.revenge.compose.media.imageLoader
 import chat.schildi.revenge.model.LocalMediaPolicy
@@ -98,7 +98,7 @@ fun UrlPreviewView(
             .clip(Dimens.Conversation.UrlPreview.cardShape)
             .background(MaterialTheme.colorScheme.surface)
             .border(Dimens.Conversation.UrlPreview.cardBorderWidth, MaterialTheme.colorScheme.tertiary, Dimens.Conversation.UrlPreview.cardShape) // Add border so link previews look different from replies
-            .combinedClickable(onClick = onClick, onLongClick = onLongCLick)
+            .clickableWithLongPress(onClick = onClick, onLongClick = onLongCLick)
             .padding(Dimens.Conversation.UrlPreview.cardInnerPadding)
     ) {
         val titleColumnHeight = remember { mutableIntStateOf(0) }
@@ -209,7 +209,7 @@ fun UrlPreviewView(
                 modifier = Modifier
                     .thenIf(imageUrl != null || urlPreview.title != null || urlPreview.siteName != null) { padding(top = Dimens.Conversation.UrlPreview.descriptionTopPadding) }
                     .clip(Dimens.Conversation.UrlPreview.descriptionShape)
-                    .combinedClickable(onLongClick = onLongCLick) { expanded = !expanded }
+                    .clickableWithLongPress(onLongClick = onLongCLick) { expanded = !expanded }
                     .padding(horizontal = Dimens.Conversation.UrlPreview.descriptionPaddingHorizontal),
             )
         }

@@ -32,7 +32,6 @@ private data class MultiPaneLayoutTarget(
     val destinationHolder: MultiPaneLayoutDestinationStateHolderWrapper,
     val holderId: Uuid,
     val focusId: Uuid,
-    val role: SplitRole,
 )
 
 data class MultiPaneMeta(
@@ -97,21 +96,15 @@ fun MultiPaneLayout(
     } else {
         Pair(modifier.then(contentModifier), Modifier)
     }
-    val targets = innerDestinations.mapIndexed { index, destinationHolder ->
+    val targets = innerDestinations.map { destinationHolder ->
         val holderId = destinationHolder.state.collectAsState().value.holderId
         key(holderId) {
             val focusId = rememberFocusId()
-            remember(destinationHolder, focusId, index, innerDestinations.size) {
+            remember(destinationHolder, holderId, focusId) {
                 MultiPaneLayoutTarget(
                     destinationHolder = destinationHolder,
                     holderId = holderId,
                     focusId = focusId,
-                    role = when {
-                        innerDestinations.size == 1 -> SplitRole.Singular
-                        index == 0 -> SplitRole.Start
-                        index == innerDestinations.size - 1 -> SplitRole.End
-                        else -> SplitRole.Horizontal
-                    }
                 )
             }
         }
@@ -122,13 +115,13 @@ fun MultiPaneLayout(
         preferredTitleDestinationIndex = preferredTitleDestinationIndex,
     )
     AdaptiveRow(
-        outerModifier.thenIf(innerDestinations.size > 1) { safeDrawingPadding() }.fillMaxSize(),
+        paneCount = targets.size,
+        modifier = outerModifier.thenIf(innerDestinations.size > 1) { safeDrawingPadding() }.fillMaxSize(),
     ) {
         targets.forEachIndexed { index, target ->
             key(target.holderId) {
                 SplitScreenDestination(
                     focusId = target.focusId,
-                    splitRole = target.role,
                     destinationHolder = target.destinationHolder,
                     contentModifier = innerContentModifier,
                     actionProvider = multiPaneKeyboardActionProvider(target.destinationHolder),

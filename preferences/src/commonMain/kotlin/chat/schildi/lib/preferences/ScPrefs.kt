@@ -6,6 +6,7 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.runBlocking
 import shire.res.generated.resources.Res
+import shire.res.generated.resources.action_copy_event_id
 import shire.res.generated.resources.action_edit
 import shire.res.generated.resources.action_mark_as_read
 import shire.res.generated.resources.action_mark_as_read_fully_read
@@ -121,6 +122,8 @@ import shire.res.generated.resources.pref_client_generated_unread_counts_summary
 import shire.res.generated.resources.pref_client_generated_unread_counts_title
 import shire.res.generated.resources.pref_compact_root_spaces_summary
 import shire.res.generated.resources.pref_compact_root_spaces_title
+import shire.res.generated.resources.pref_vertical_space_bar_summary
+import shire.res.generated.resources.pref_vertical_space_bar_title
 import shire.res.generated.resources.pref_bury_low_priority_summary
 import shire.res.generated.resources.pref_bury_low_priority_title
 import shire.res.generated.resources.pref_canonical_space_parent_avatar_fallback_summary
@@ -423,6 +426,12 @@ object ScPrefs {
     val CONVERSATION_DETAILS_SPLIT_MIN_WIDTH = ScIntPref("CONVERSATION_DETAILS_SPLIT_MIN_WIDTH", 1000, Res.string.pref_conversation_details_split_min_width_title, minValue = 400, maxValue = 2000)
 
     // Spaces
+    val VERTICAL_SPACE_BAR = ScBoolPref(
+        "VERTICAL_SPACE_BAR",
+        scPrefPlatformSupport.preferTouch,
+        Res.string.pref_vertical_space_bar_title,
+        Res.string.pref_vertical_space_bar_summary,
+    )
     val COMPACT_ROOT_SPACES = ScBoolPref("COMPACT_ROOT_SPACES", false, Res.string.pref_compact_root_spaces_title, Res.string.pref_compact_root_spaces_summary)
     val SPACE_UNREAD_COUNTS = ScStringListPref(
         "SPACE_UNREAD_COUNTS",
@@ -485,6 +494,7 @@ object ScPrefs {
         MARK_READ,
         MARK_READ_PRIVATE,
         EDIT,
+        COPY_EVENT_ID,
     }
     private val messageSwipeActionEntries = persistentListOf(
         ScListPrefEntry(MessageSwipeAction.NONE.name, Res.string.action_none.toStringHolder()),
@@ -493,6 +503,7 @@ object ScPrefs {
         ScListPrefEntry(MessageSwipeAction.MARK_READ.name, Res.string.action_mark_as_read.toStringHolder()),
         ScListPrefEntry(MessageSwipeAction.MARK_READ_PRIVATE.name, Res.string.action_mark_as_read_private.toStringHolder()),
         ScListPrefEntry(MessageSwipeAction.EDIT.name, Res.string.action_edit.toStringHolder()),
+        ScListPrefEntry(MessageSwipeAction.COPY_EVENT_ID.name, Res.string.action_copy_event_id.toStringHolder()),
     )
     val MESSAGE_SWIPE_ACTION_LEFT = ScStringListPref(
         "MESSAGE_SWIPE_ACTION_LEFT",
@@ -704,6 +715,7 @@ object ScPrefs {
             )),
         )),
         ScPrefScreen("SPACES", Res.string.pref_category_spaces, Res.string.pref_category_spaces_summary, listOf(
+            VERTICAL_SPACE_BAR,
             SPACE_UNREAD_COUNTS,
             COMPACT_ROOT_SPACES,
             ScPrefCategory("PSEUDO_SPACES", Res.string.pref_pseudo_spaces_title, Res.string.pref_pseudo_spaces_summary, listOf(

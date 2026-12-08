@@ -10,6 +10,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -29,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -46,6 +48,7 @@ import chat.schildi.revenge.compose.search.LocalSearchProvider
 import chat.schildi.revenge.compose.search.SearchBar
 import chat.schildi.revenge.compose.search.SearchProvider
 import chat.schildi.revenge.platformWindowManager
+import chat.schildi.theme.scExposures
 import org.jetbrains.compose.resources.stringResource
 import shire.res.generated.resources.Res
 import shire.res.generated.resources.action_close
@@ -63,10 +66,16 @@ fun TopNavigation(content: @Composable RowScope.() -> Unit) {
         exit = slideOutVertically(tween(Anim.DURATION)) { -it } +
                 shrinkVertically(tween(Anim.DURATION), shrinkTowards = Alignment.Top),
     ) {
+        val exposures = MaterialTheme.scExposures
+        val backgroundAlpha = if (exposures.isDarkTheme)
+            ScPrefs.BACKGROUND_ALPHA_DARK.value()
+        else
+            ScPrefs.BACKGROUND_ALPHA_LIGHT.value()
         Row(
             Modifier
                 .heightIn(min = Dimens.topAppBarMinHeight)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .background(exposures.appBarBg?.copy(alpha = backgroundAlpha) ?: Color.Transparent),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             content()
@@ -167,7 +176,7 @@ fun RowScope.TopNavigationTitle(
                 title,
                 Modifier.padding(horizontal = Dimens.windowPadding),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

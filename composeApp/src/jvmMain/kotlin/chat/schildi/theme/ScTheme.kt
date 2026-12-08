@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -95,7 +96,11 @@ fun ScTheme(
     } else {
         sclMaterialColorScheme
     }
-    val textStyle = TextStyle(fontFamily = rememberScFontFamily())
+    val textStyle = TextStyle(
+        fontFamily = rememberScFontFamily(),
+        fontFeatureSettings = "'calt' 0",
+        letterSpacing = 0.sp,
+    )
     val typography = MaterialTheme.typography.let {
         it.copy(
             displayLarge = it.displayLarge.merge(textStyle),
@@ -105,7 +110,7 @@ fun ScTheme(
             headlineMedium = it.headlineMedium.merge(textStyle),
             headlineSmall = it.headlineSmall.merge(textStyle),
             titleLarge = it.titleLarge.merge(textStyle),
-            titleMedium = it.titleMedium.merge(textStyle),
+            titleMedium = it.titleMedium.merge(textStyle).copy(fontWeight = FontWeight.SemiBold),
             titleSmall = it.titleSmall.merge(textStyle),
             bodyLarge = it.bodyLarge.merge(textStyle),
             bodyMedium = it.bodyMedium.merge(textStyle),

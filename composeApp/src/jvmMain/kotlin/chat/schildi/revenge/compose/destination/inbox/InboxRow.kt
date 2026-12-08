@@ -341,7 +341,7 @@ private fun RowScope.ScLastMessageAndIndicatorRow(
                     val senderName = event.senderProfile.getDisplayName() ?: event.senderId.value
                     .sanitizeDirection()
                     buildAnnotatedString {
-                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+                        withStyle(SpanStyle(fontWeight = FontWeight.Medium)) {
                             append(senderName.sanitizeDirection())
                             append(": ")
                         }

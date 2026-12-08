@@ -114,7 +114,7 @@ fun EventRow(
                 .padding(horizontal = Dimens.windowPadding)
         ) {
             val threadInfo = event.threadInfo()
-            EventSwipeable(focusId, event.isOwn) { modifier ->
+            EventSwipeable(focusId, event.isOwn, hasEventId = event.eventId != null) { modifier ->
                 EventContentLayout(
                     eventId = event.eventId,
                     content = event.content,

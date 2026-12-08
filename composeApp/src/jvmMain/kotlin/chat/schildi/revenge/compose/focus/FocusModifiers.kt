@@ -2,7 +2,6 @@ package chat.schildi.revenge.compose.focus
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -155,7 +154,7 @@ fun Modifier.keyFocusable(
             clip(shape)
         }
         .ifNotNull(actionProvider.secondaryAction, addClickListener) { action ->
-            combinedClickable(
+            clickableWithLongPress(
                 enabled = enableClicks,
                 onLongClick = {
                     keyHandler.executeAction(action, destinationState)
@@ -168,11 +167,6 @@ fun Modifier.keyFocusable(
         }
         .ifNotNull(actionProvider.primaryAction, addClickListener && actionProvider.secondaryAction == null) { action ->
             clickable(enabled = enableClicks) {
-                keyHandler.executeAction(action, destinationState)
-            }
-        }
-        .ifNotNull(actionProvider.secondaryAction, addClickListener) { action ->
-            platformPointerClick(enabled = enableClicks, button = PlatformPointerButton.Secondary) {
                 keyHandler.executeAction(action, destinationState)
             }
         }

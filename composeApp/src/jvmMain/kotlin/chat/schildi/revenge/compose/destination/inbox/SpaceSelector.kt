@@ -1,23 +1,35 @@
 package chat.schildi.revenge.compose.destination.inbox
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CatchingPokemon
 import androidx.compose.material.icons.filled.Factory
@@ -66,6 +78,7 @@ import androidx.compose.ui.util.fastFirst
 import chat.schildi.lib.util.formatUnreadCount
 import chat.schildi.lib.preferences.ScPrefs
 import chat.schildi.revenge.preferences.value
+import chat.schildi.revenge.Anim
 import chat.schildi.revenge.Dimens
 import chat.schildi.revenge.actions.FocusRole
 import chat.schildi.revenge.actions.InteractionAction
@@ -118,173 +131,207 @@ import shire.res.generated.resources.action_space_discovery_as
 import shire.res.generated.resources.pref_space_all_rooms_title
 import kotlin.math.max
 
+private val SpaceRailIconSize = 43.2.dp
+private val SpaceRailWidth = 76.dp
+private val SpaceRailItemHeight = 64.dp
+
 @Composable
-fun SpaceSelectorRow(
-    lazyListState: LazyListState,
-    spacesList: ImmutableList<SpaceListDataSource.AbstractSpaceHierarchyItem>,
-    totalUnreadCounts: SpaceAggregationDataSource.SpaceUnreadCounts?,
-    spaceSelectionHierarchy: ImmutableList<String>,
+fun InboxSpaceLayout(
+    spacesList: ImmutableList<SpaceListDataSource.AbstractSpaceHierarchyItem>?,
+    spaceSelection: ImmutableList<String>,
+    visible: Boolean,
+    vertical: Boolean,
     onSpaceSelected: (List<String>) -> Unit,
-    modifier: Modifier = Modifier,
     getSpaceActionProvider: (SpaceListDataSource.SpaceHierarchyItem) -> KeyboardActionProvider<*>,
+    content: @Composable () -> Unit,
 ) {
-    Column(modifier) {
-        SpaceSelector(
-            lazyListState = lazyListState,
-            spacesList = spacesList,
-            totalUnreadCounts = totalUnreadCounts,
-            spaceSelection = spaceSelectionHierarchy,
-            defaultSpace = null,
-            parentSelection = persistentListOf(),
-            selectSpace = { newSelection, parentSelection ->
-                onSpaceSelected(
-                    parentSelection + listOf(newSelection?.selectionId ?: PSEUDO_SPACE_ID_NO_FILTER)
-                )
-            },
-            compactTabs = ScPrefs.COMPACT_ROOT_SPACES.value(),
-            getSpaceActionProvider = getSpaceActionProvider,
-        )
+    if (spacesList == null) {
+        content()
+        return
     }
+    SpaceSelector(
+        spacesList = spacesList,
+        spaceSelection = spaceSelection,
+        defaultSpace = null,
+        parentSelection = persistentListOf(),
+        selectSpace = { space, parent ->
+            onSpaceSelected(parent + (space?.selectionId ?: PSEUDO_SPACE_ID_NO_FILTER))
+        },
+        compactTabs = vertical || ScPrefs.COMPACT_ROOT_SPACES.value(),
+        getSpaceActionProvider = getSpaceActionProvider,
+        visible = visible,
+        vertical = vertical,
+        content = content,
+    )
 }
 
 @Composable
-private fun ColumnScope.SpaceSelector(
-    lazyListState: LazyListState,
+private fun SpaceSelector(
     spacesList: ImmutableList<SpaceListDataSource.AbstractSpaceHierarchyItem>,
-    totalUnreadCounts: SpaceAggregationDataSource.SpaceUnreadCounts?,
     spaceSelection: ImmutableList<String>,
     defaultSpace: SpaceListDataSource.AbstractSpaceHierarchyItem?,
     parentSelection: ImmutableList<String>,
     selectSpace: (SpaceListDataSource.AbstractSpaceHierarchyItem?, List<String>) -> Unit,
     compactTabs: Boolean,
     getSpaceActionProvider: (SpaceListDataSource.SpaceHierarchyItem) -> KeyboardActionProvider<*>,
+    visible: Boolean = true,
+    vertical: Boolean = false,
+    content: @Composable () -> Unit = {},
 ) {
     val selectedSpaceId = spaceSelection.firstOrNull()
-    val selectedSpaceIndex = if (spaceSelection.isEmpty()) {
-        -1
-    } else {
-        spacesList.indexOfFirst { it.selectionId == selectedSpaceId }
-    }
-    val childSelections = if (spaceSelection.isEmpty()) spaceSelection else spaceSelection.subList(1, spaceSelection.size)
+    val selectedSpaceIndex = spacesList.indexOfFirst { it.selectionId == selectedSpaceId }
+    val childSelections = spaceSelection.drop(1).toImmutableList()
     if (selectedSpaceIndex < 0 && childSelections.isNotEmpty()) {
         LaunchedEffect(spaceSelection) {
             Logger.withTag("SpaceSelector").w("Invalid space selection detected, clear")
             selectSpace(null, persistentListOf())
         }
+        content()
         return
     }
-    val selectedTab = selectedSpaceIndex + 1
 
-    val expandSpaceChildren = childSelections.isNotEmpty()
-
+    val selectedSpace = spacesList.getOrNull(selectedSpaceIndex)
+    val expanded = childSelections.isNotEmpty()
     val allowAllRooms = defaultSpace != null || ScPrefs.PSEUDO_SPACE_ALL_ROOMS.value()
+    val hasTabs = allowAllRooms || spacesList.isNotEmpty()
+    val containerColor = MaterialTheme.scExposures.spaceBarBg ?: TabRowDefaults.primaryContainerColor
+    val tabs: @Composable () -> Unit = {
+        if (defaultSpace != null) {
+            SpaceTab(
+                defaultSpace,
+                selectedSpace == null,
+                expanded,
+                false,
+                compactTabs,
+                getSpaceActionProvider,
+            ) {
+                if (selectedSpace != null) selectSpace(null, parentSelection)
+            }
+        } else if (allowAllRooms) {
+            ShowAllTab(selectedSpace == null, expanded, compactTabs, vertical) {
+                if (selectedSpace != null) selectSpace(null, parentSelection)
+            }
+        }
+        spacesList.forEach { space ->
+            val selected = space == selectedSpace
+            key(space.selectionId) {
+                SpaceTab(
+                    space,
+                    selected,
+                    expanded,
+                    space.spaces.isNotEmpty() && (!compactTabs || vertical),
+                    compactTabs,
+                    getSpaceActionProvider,
+                    vertical = vertical,
+                ) {
+                    when {
+                        !selected || expanded -> selectSpace(space, parentSelection)
+                        space.spaces.isNotEmpty() -> selectSpace(null, parentSelection + space.selectionId)
+                    }
+                }
+            }
+        }
+    }
 
-    // Actual space tabs
-    val canExpandSelectedTab = !spacesList.getOrNull(selectedSpaceIndex)?.spaces.isNullOrEmpty()
-    val renderExpandableIndicatorInTabs = !compactTabs
-    val tabIndicatorColor = animateColorAsState(
-        targetValue = if (expandSpaceChildren || (!canExpandSelectedTab && !renderExpandableIndicatorInTabs))
+    val railScrollState = rememberScrollState()
+    Row {
+        if (vertical && hasTabs) {
+            AnimatedVisibility(
+                visible = visible,
+                enter = expandHorizontally(tween(Anim.DURATION), expandFrom = Alignment.Start),
+                exit = shrinkHorizontally(tween(Anim.DURATION), shrinkTowards = Alignment.Start),
+            ) {
+                Column(
+                    Modifier
+                        .width(SpaceRailWidth)
+                        .fillMaxHeight()
+                        .background(containerColor)
+                        .navigationBarsPadding()
+                        .verticalScroll(railScrollState),
+                ) { tabs() }
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            AnimatedVisibility(
+                visible = visible && hasTabs,
+                enter = slideInVertically(tween(Anim.DURATION)) { -it } +
+                    expandVertically(tween(Anim.DURATION), expandFrom = Alignment.Top),
+                exit = slideOutVertically(tween(Anim.DURATION)) { -it } +
+                    shrinkVertically(tween(Anim.DURATION), shrinkTowards = Alignment.Top),
+            ) {
+                Column {
+                    if (!vertical) {
+                        HorizontalSpaceTabs(
+                            selectedTabIndex = selectedSpaceIndex + if (allowAllRooms) 1 else 0,
+                            selectedSpaceId = selectedSpaceId,
+                            expanded = expanded,
+                            compact = compactTabs,
+                            canExpand = selectedSpace?.spaces?.isNotEmpty() == true,
+                            containerColor = containerColor,
+                            tabs = tabs,
+                        )
+                    }
+                    if (expanded && selectedSpace is SpaceListDataSource.SpaceHierarchyItem) {
+                        SpaceSelector(
+                            spacesList = selectedSpace.spaces,
+                            selectSpace = selectSpace,
+                            spaceSelection = childSelections,
+                            defaultSpace = selectedSpace,
+                            parentSelection = (parentSelection + selectedSpace.selectionId).toImmutableList(),
+                            compactTabs = false,
+                            getSpaceActionProvider = getSpaceActionProvider,
+                        )
+                    }
+                }
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun HorizontalSpaceTabs(
+    selectedTabIndex: Int,
+    selectedSpaceId: String?,
+    expanded: Boolean,
+    compact: Boolean,
+    canExpand: Boolean,
+    containerColor: Color,
+    tabs: @Composable () -> Unit,
+) {
+    val indicatorColor = animateColorAsState(
+        targetValue = if (expanded || (compact && !canExpand))
             MaterialTheme.colorScheme.secondary
         else
             MaterialTheme.colorScheme.primary,
-        label = "tabIndicatorColor"
+        label = "tabIndicatorColor",
     ).value
-    val selectedTabRendered = selectedTab.correctDownIfNot(allowAllRooms)
-    val lastScrolledToSpace = remember {  mutableStateOf<String?>(null) }
+    val lastScrolledToSpace = remember { mutableStateOf<String?>(null) }
     ScrollableTabRow(
-        selectedTabIndex = selectedTabRendered,
+        selectedTabIndex = selectedTabIndex,
         shouldBypassScrollAnimation = {
-            // When this is the first space we render, or the rendered space remains the same, don't animate.
             (lastScrolledToSpace.value?.let { it == selectedSpaceId } ?: true).also {
                 lastScrolledToSpace.value = selectedSpaceId
             }
         },
         edgePadding = 0.dp,
         minTabWidth = 0.dp,
-        containerColor = MaterialTheme.scExposures.spaceBarBg ?: TabRowDefaults.primaryContainerColor,
-        indicator = { tabPositions ->
-            Box(
-                Modifier
-                    .tabIndicatorOffset(tabPositions.getOrNull(selectedTabRendered) ?: tabPositions[0])
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp)
-                    .height(3.dp)
-                    .background(color = tabIndicatorColor, shape = RoundedCornerShape(1.5.dp))
-            )
+        containerColor = containerColor,
+        indicator = { positions ->
+            (positions.getOrNull(selectedTabIndex) ?: positions.firstOrNull())?.let { position ->
+                Box(
+                    Modifier
+                        .tabIndicatorOffset(position)
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp)
+                        .height(3.dp)
+                        .background(indicatorColor, RoundedCornerShape(1.5.dp)),
+                )
+            }
         },
-    ) {
-        if (allowAllRooms) {
-            if (defaultSpace != null) {
-                SpaceTab(
-                    defaultSpace,
-                    selectedTab == 0,
-                    expandSpaceChildren,
-                    false,
-                    compactTabs,
-                    getSpaceActionProvider,
-                ) {
-                    if (selectedTab != 0) {
-                        selectSpace(null, parentSelection)
-                    }
-                }
-            } else {
-                ShowAllTab(totalUnreadCounts, selectedTab == 0, expandSpaceChildren, compactTabs) {
-                    if (selectedTab != 0) {
-                        selectSpace(null, parentSelection)
-                    }
-                }
-            }
-        }
-        spacesList.forEachIndexed { index, space ->
-            val selected = selectedSpaceIndex == index
-            key(space.selectionId) {
-                SpaceTab(
-                    space,
-                    selected,
-                    expandSpaceChildren,
-                    renderExpandableIndicatorInTabs && space.spaces.isNotEmpty(),
-                    compactTabs,
-                    getSpaceActionProvider,
-                ) {
-                    if (selectedSpaceIndex == index) {
-                        if (expandSpaceChildren) {
-                            // In case we selected a child, need to re-select this space
-                            if (childSelections.isNotEmpty()) {
-                                selectSpace(spacesList[index], parentSelection)
-                            }
-                        } else if (space.spaces.isNotEmpty()) {
-                            // Null means we expand it
-                            selectSpace(null, parentSelection + spacesList[index].selectionId)
-                        }
-                    } else {
-                        selectSpace(spacesList[index], parentSelection)
-                    }
-                }
-            }
-        }
-    }
-
-    // Child spaces if expanded
-    if (selectedSpaceIndex != -1 && expandSpaceChildren) {
-        val safeSpace = spacesList[selectedSpaceIndex] as? SpaceListDataSource.SpaceHierarchyItem
-        if (safeSpace != null) {
-            SpaceSelector(
-                lazyListState = lazyListState,
-                spacesList = safeSpace.spaces,
-                totalUnreadCounts = totalUnreadCounts,
-                selectSpace = selectSpace,
-                spaceSelection = childSelections,
-                defaultSpace = spacesList[selectedSpaceIndex],
-                parentSelection = (parentSelection + listOf(spacesList[selectedSpaceIndex].selectionId)).toImmutableList(),
-                compactTabs = false,
-                getSpaceActionProvider = getSpaceActionProvider,
-            )
-        }
-    }
+        tabs = tabs,
+    )
 }
-
-private fun Int.correctDownIfNot(condition: Boolean) = if (condition) this else dec()
-private fun Int.correctUpIfNot(condition: Boolean) = if (condition) this else inc()
 
 @Composable
 private fun SpaceTabText(text: String, selected: Boolean, expandable: Boolean) {
@@ -334,6 +381,7 @@ private fun AbstractSpaceTab(
     collapsed: Boolean,
     expandable: Boolean,
     compact: Boolean,
+    vertical: Boolean = false,
     onClick: () -> Unit,
     contextMenu: ImmutableList<ContextMenuEntry> = persistentListOf(),
     icon: @Composable () -> Unit,
@@ -358,21 +406,42 @@ private fun AbstractSpaceTab(
             role = Role.Tab
             this.selected = selected
         }
-        if (compact) {
+        if (vertical) {
+            val bringIntoView = remember { BringIntoViewRequester() }
+            LaunchedEffect(selected) {
+                if (selected) bringIntoView.bringIntoView()
+            }
             WithTooltip(text, hoverOnly = openContextMenu != null) {
                 Box(
                     tabModifier
-                        .padding(vertical = 8.dp, horizontal = 16.dp)
+                        .fillMaxWidth()
+                        .height(SpaceRailItemHeight)
+                        .bringIntoViewRequester(bringIntoView),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    icon()
-                    /*
-                    if (expandable) {
-                        ExpandableIndicator(
-                            selected && !collapsed,
-                            Modifier.align(Alignment.CenterEnd).offset(14.dp, 0.dp)
+                    if (selected) {
+                        Box(
+                            Modifier
+                                .size(width = 60.dp, height = 56.dp)
+                                .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(14.dp)),
+                        )
+                        Box(
+                            Modifier
+                                .align(Alignment.CenterStart)
+                                .size(width = 3.dp, height = 32.dp)
+                                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(1.5.dp)),
                         )
                     }
-                     */
+                    icon()
+                    if (expandable) {
+                        ExpandableIndicator(selected, Modifier.align(Alignment.CenterEnd))
+                    }
+                }
+            }
+        } else if (compact) {
+            WithTooltip(text, hoverOnly = openContextMenu != null) {
+                Box(tabModifier.padding(vertical = 8.dp, horizontal = 16.dp)) {
+                    icon()
                 }
             }
         } else {
@@ -448,6 +517,7 @@ private fun SpaceTab(
     expandable: Boolean,
     compact: Boolean,
     getSpaceActionProvider: (SpaceListDataSource.SpaceHierarchyItem) -> KeyboardActionProvider<*>,
+    vertical: Boolean = false,
     onClick: () -> Unit
 ) {
     CompositionLocalProvider(
@@ -464,15 +534,20 @@ private fun SpaceTab(
             collapsed = collapsed,
             expandable = expandable,
             compact = compact,
+            vertical = vertical,
             onClick = onClick,
             contextMenu = space.spaceContextMenu(),
         ) {
             SpaceUnreadCountBox(
                 space.unreadCounts,
-                spaceTabUnreadBadgeOffset(compact),
+                6.dp,
                 (space as? SpaceListDataSource.SpaceHierarchyItem)?.order,
             ) {
-                AbstractSpaceIcon(space = space, size = spaceTabIconSize(compact), shape = spaceTabIconShape(compact))
+                AbstractSpaceIcon(
+                    space = space,
+                    size = spaceTabIconSize(vertical),
+                    color = spaceTabIconColor(selected),
+                )
             }
         }
     }
@@ -541,10 +616,10 @@ private fun PseudoSpaceIcon(
 
 @Composable
 private fun ShowAllTab(
-    unreadCounts: SpaceAggregationDataSource.SpaceUnreadCounts?,
     selected: Boolean,
     collapsed: Boolean,
     compact: Boolean,
+    vertical: Boolean,
     onClick: () -> Unit
 ) {
     AbstractSpaceTab(
@@ -553,11 +628,10 @@ private fun ShowAllTab(
         collapsed = collapsed,
         expandable = false,
         compact = compact,
+        vertical = vertical,
         onClick = onClick,
     ) {
-        SpaceUnreadCountBox(unreadCounts, spaceTabUnreadBadgeOffset(compact)) {
-            PseudoSpaceIcon(Icons.Filled.Home, spaceTabIconSize(compact))
-        }
+        PseudoSpaceIcon(Icons.Filled.Home, spaceTabIconSize(vertical), color = spaceTabIconColor(selected))
     }
 }
 
@@ -663,9 +737,11 @@ fun SpaceUnreadCountBox(
     }
 }
 
-private fun spaceTabIconSize(compact: Boolean) = Dimens.Inbox.spaceAvatar
-private fun spaceTabIconShape(compact: Boolean) = Dimens.Inbox.spaceShape
-private fun spaceTabUnreadBadgeOffset(compact: Boolean) = 6.dp
+private fun spaceTabIconSize(vertical: Boolean) = if (vertical) SpaceRailIconSize else Dimens.Inbox.spaceAvatar
+
+@Composable
+private fun spaceTabIconColor(selected: Boolean): Color =
+    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
 
 @Composable
 fun SpaceListDataSource.AbstractSpaceHierarchyItem.spaceContextMenu(): ImmutableList<ContextMenuEntry> {

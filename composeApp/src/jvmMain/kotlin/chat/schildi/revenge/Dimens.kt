@@ -175,11 +175,6 @@ object Dimens {
         }
     }
 
-    object Split {
-        val highlightShape = RoundedCornerShape(4.dp)
-        val outlineWidth = 3.dp
-    }
-
     object Editable {
         val overlayButtonSize = 32.dp
         val overlayButtonIconSize = 24.dp

@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.toSize
 import chat.schildi.lib.preferences.ScPrefs
 import chat.schildi.revenge.actions.KeyboardActionHandler
 import chat.schildi.revenge.actions.LocalKeyboardActionHandler
+import chat.schildi.revenge.actions.isHardwareEnter
 import chat.schildi.revenge.compose.WindowContent
 import chat.schildi.revenge.compose.components.rememberScaledDensity
 import chat.schildi.revenge.compose.media.LocalImageLoaderHolder
@@ -166,7 +167,10 @@ class MainActivity : ComponentActivity() {
     private var keyHandler: KeyboardActionHandler? = null
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        return keyHandler?.onPreviewKeyEvent(ComposeKeyEvent(event)) == true ||
+        return keyHandler?.onPreviewKeyEvent(
+            ComposeKeyEvent(event),
+            suppressRepeat = event.isHardwareEnter && event.repeatCount > 0,
+        ) == true ||
             super.dispatchKeyEvent(event)
     }
 
