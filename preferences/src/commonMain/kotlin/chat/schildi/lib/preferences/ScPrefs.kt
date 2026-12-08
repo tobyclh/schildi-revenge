@@ -402,7 +402,7 @@ object ScPrefs {
     val RENDER_SILENT_UNREAD = ScBoolPref("RENDER_SILENT_UNREAD", true, Res.string.pref_render_silent_unread_title, Res.string.pref_render_silent_unread_summary, disabledValue = false)
     val INDICATE_UNREAD_COUNT_UNDERESTIMATES = ScBoolPref("INDICATE_UNREAD_COUNT_UNDERESTIMATES", true, Res.string.pref_indicate_unread_count_underestimates_title, Res.string.pref_indicate_unread_count_underestimates_summary, disabledValue = false, dependencies = RENDER_SILENT_UNREAD.asDependencies())
     val PIN_INVITES = ScBoolPref("PIN_INVITES", true, Res.string.pref_pin_invites, Res.string.pref_pin_invites_summary)
-    val PIN_FAVORITES = ScBoolPref("PIN_FAVORITES", false, Res.string.pref_pin_favorites_title, Res.string.pref_pin_favorites_summary)
+    val PIN_FAVORITES = ScBoolPref("PIN_FAVORITES", true, Res.string.pref_pin_favorites_title, Res.string.pref_pin_favorites_summary)
     val BURY_LOW_PRIORITY = ScBoolPref("BURY_LOW_PRIORITY", false, Res.string.pref_bury_low_priority_title, Res.string.pref_bury_low_priority_summary)
     val SORT_BY_UNREAD = ScBoolPref("SORT_BY_UNREAD", false, Res.string.pref_client_side_sort_by_unread_title, Res.string.pref_client_side_sort_by_unread_summary)
     val SORT_WITH_SILENT_UNREAD = ScBoolPref(
