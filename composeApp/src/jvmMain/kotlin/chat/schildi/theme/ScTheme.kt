@@ -1,6 +1,5 @@
 package chat.schildi.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -9,7 +8,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
@@ -62,40 +60,22 @@ data class MessageStyle(
 val LocalMessageStyle = compositionLocalOf { MessageStyle() }
 internal val LocalScExposures = staticCompositionLocalOf { scdExposures }
 
-fun getThemeExposures(darkTheme: Boolean, blackTheme: Boolean) = when {
-    darkTheme -> if (blackTheme) scbExposures else scdExposures
-    else -> sclExposures
-}
+internal fun scColorScheme(blackTheme: Boolean) =
+    if (blackTheme) scbMaterialColorScheme else scdMaterialColorScheme
 
 val MaterialTheme.scExposures: ScThemeExposures
     @Composable
     get() = LocalScExposures.current
 
 @Composable
-fun prefersDarkTheme(): Boolean {
-    return if (ScPrefs.THEME_FOLLOW_SYSTEM.value()) {
-        isSystemInDarkTheme()
-    } else {
-        ScPrefs.THEME_DARK.value()
-    }
-}
-
-@Composable
-fun ScTheme(
-    darkTheme: Boolean = prefersDarkTheme(),
-    content: @Composable () -> Unit,
-) {
+fun ScTheme(content: @Composable () -> Unit) {
     val blackTheme = ScPrefs.BLACK_THEME.value()
 
     val currentExposures = remember {
         scdExposures.copy()
-    }.apply { updateColorsFrom(getThemeExposures(darkTheme, blackTheme)) }
+    }.apply { updateColorsFrom(if (blackTheme) scbExposures else scdExposures) }
 
-    val colorScheme = if (darkTheme) {
-        if (blackTheme) scbMaterialColorScheme else scdMaterialColorScheme
-    } else {
-        sclMaterialColorScheme
-    }
+    val colorScheme = scColorScheme(blackTheme)
     val textStyle = TextStyle(
         fontFamily = rememberScFontFamily(),
         fontFeatureSettings = "'calt' 0",
@@ -145,15 +125,6 @@ fun ScTheme(
         )
     }
 }
-
-// Calculate the color as if with alpha on white background
-fun Color.fakeAlpha(alpha: Float) = Color(
-    1f - alpha * (1f - red),
-    1f - alpha * (1f - green),
-    1f - alpha * (1f - blue),
-    1f,
-)
-
 
 @Composable
 fun scLinkStyle() = TextLinkStyles(

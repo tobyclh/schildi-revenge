@@ -31,7 +31,6 @@ import chat.schildi.revenge.compose.focus.windowFocusContainer
 import chat.schildi.revenge.compose.search.SearchBar
 import chat.schildi.revenge.compose.util.rememberInvalidating
 import chat.schildi.theme.ScTheme
-import chat.schildi.theme.scExposures
 
 @Composable
 fun WindowContent(
@@ -39,11 +38,7 @@ fun WindowContent(
     modifier: Modifier = Modifier,
 ) {
     ScTheme {
-        val backgroundAlpha = if (MaterialTheme.scExposures.isDarkTheme) {
-            ScPrefs.BACKGROUND_ALPHA_DARK.value()
-        } else {
-            ScPrefs.BACKGROUND_ALPHA_LIGHT.value()
-        }
+        val backgroundAlpha = ScPrefs.BACKGROUND_ALPHA_DARK.value()
 
         // Global window bottom content (app messages, command bar, search)
         val keyboardActionHandler = LocalKeyboardActionHandler.current

@@ -67,10 +67,7 @@ fun TopNavigation(content: @Composable RowScope.() -> Unit) {
                 shrinkVertically(tween(Anim.DURATION), shrinkTowards = Alignment.Top),
     ) {
         val exposures = MaterialTheme.scExposures
-        val backgroundAlpha = if (exposures.isDarkTheme)
-            ScPrefs.BACKGROUND_ALPHA_DARK.value()
-        else
-            ScPrefs.BACKGROUND_ALPHA_LIGHT.value()
+        val backgroundAlpha = ScPrefs.BACKGROUND_ALPHA_DARK.value()
         Row(
             Modifier
                 .heightIn(min = Dimens.topAppBarMinHeight)

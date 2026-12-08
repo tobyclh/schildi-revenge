@@ -191,9 +191,6 @@
     <string name="pref_layout_weight_conversation_title">Peso de conversas</string>
     <string name="pref_layout_weight_settings_title">Peso de configurações</string>
     <string name="pref_window_transparency_title">Transparência de janela</string>
-    <string name="pref_category_theme_light">Tema claro</string>
-    <string name="pref_category_theme_dark">Tema escuro</string>
-    <string name="pref_dark_theme_title">Tema escuro</string>
     <string name="pref_minimal_mode_title">Modo mínimo</string>
     <string name="pref_framed_rop_spinner_title">Throbber de queda de quadros</string>
     <string name="nameless_space_fallback_title">Espaço sem nome</string>
@@ -279,7 +276,6 @@
     <string name="pref_pin_favorites_summary">Mostrar conversas marcadas como favoritas no topo da lista</string>
     <string name="named_user_verification_violation_summary">A identidade de verificação de %1$s mudou e deixou de ser verificada.</string>
     <string name="command_not_found">%1$s não é um comando válido neste contexto</string>
-    <string name="pref_theme_follow_system_summary">Escolher tema escuro ou claro baseado nas configurações do sistema</string>
     <string name="pref_disable_typing_notice_in_public_rooms_summary">Não compartilhar seu estado de digitação em salas públicas</string>
     <string name="pref_url_previews_summary">Consultar e renderizar pré-visualizações para endereços incluídos em mensagens</string>
     <string name="pref_url_previews_require_explicit_links_summary">Apenas consultar pré-visualizações para endereços que comecem explicitamente com https://</string>

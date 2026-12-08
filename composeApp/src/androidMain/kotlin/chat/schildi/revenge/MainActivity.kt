@@ -21,6 +21,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.KeyEvent as ComposeKeyEvent
 import androidx.compose.ui.layout.onSizeChanged
@@ -46,10 +47,7 @@ import chat.schildi.revenge.model.SharedFile
 import chat.schildi.revenge.preferences.value
 import chat.schildi.revenge.util.filepicker.AndroidFilePickerLauncher
 import chat.schildi.revenge.util.filepicker.FilePicker
-import chat.schildi.theme.prefersDarkTheme
-import chat.schildi.theme.scbMaterialColorScheme
-import chat.schildi.theme.scdMaterialColorScheme
-import chat.schildi.theme.sclMaterialColorScheme
+import chat.schildi.theme.scColorScheme
 import co.touchlab.kermit.Logger
 import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
@@ -129,20 +127,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val darkTheme = prefersDarkTheme()
             val blackTheme = ScPrefs.BLACK_THEME.value()
-            val navigationBarColor = (when {
-                darkTheme && blackTheme -> scbMaterialColorScheme
-                darkTheme -> scdMaterialColorScheme
-                else -> sclMaterialColorScheme
-            }).surface.copy(alpha = 0.5f).toArgb()
+            val navigationBarColor = scColorScheme(blackTheme).surface.copy(alpha = 0.5f).toArgb()
             SideEffect {
                 enableEdgeToEdge(
-                    navigationBarStyle = if (darkTheme) {
-                        SystemBarStyle.dark(navigationBarColor)
-                    } else {
-                        SystemBarStyle.light(navigationBarColor, navigationBarColor)
-                    },
+                    statusBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb()),
+                    navigationBarStyle = SystemBarStyle.dark(navigationBarColor),
                 )
             }
 

@@ -372,12 +372,7 @@
     <string name="pref_animate_avatars_title">Animierte Avatare</string>
     <string name="pref_animate_avatars_summary">Erlaube animierte Bilder in Avataren dauerhaft zu animieren</string>
     <string name="pref_window_transparency_summary">Steuere die Transparenz des Fensters. Die Ergebnisse können je nach Betriebssystem bzw. Fenstermanager variieren.</string>
-    <string name="pref_category_theme_light">Helles Design</string>
-    <string name="pref_category_theme_dark">Dunkles Design</string>
     <string name="pref_debug_avatar_render_states_title">Render Avatarstatus</string>
-    <string name="pref_theme_follow_system_title">Folge Systemdesign</string>
-    <string name="pref_theme_follow_system_summary">Wähle dunkles oder helles Design nach Systemeinstellungen</string>
-    <string name="pref_dark_theme_title">Dunkles Design</string>
     <string name="pref_view_hidden_events_title">Sehe versteckte Events</string>
     <string name="pref_view_redactions_title">Zeige gelöschte Nachrichten</string>
     <string name="pref_minimal_mode_title">Minimaler Modus</string>

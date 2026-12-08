@@ -62,7 +62,6 @@ internal val scdMaterialColorScheme = darkColorScheme(
 )
 
 internal val scdExposures = ScThemeExposures(
-    isDarkTheme = true,
     horizontalDividerThickness = DividerDefaults.Thickness,
     accentColor = darkAccent,
     colorOnAccent = darkText,

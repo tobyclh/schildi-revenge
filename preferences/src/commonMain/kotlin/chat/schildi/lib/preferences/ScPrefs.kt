@@ -52,12 +52,9 @@ import shire.res.generated.resources.pref_category_spaces_summary
 import shire.res.generated.resources.pref_category_split_limits
 import shire.res.generated.resources.pref_category_split_screen
 import shire.res.generated.resources.pref_category_split_screen_summary
-import shire.res.generated.resources.pref_category_theme_dark
-import shire.res.generated.resources.pref_category_theme_light
 import shire.res.generated.resources.pref_category_typing_notices
 import shire.res.generated.resources.pref_close_to_tray_summary
 import shire.res.generated.resources.pref_close_to_tray_title
-import shire.res.generated.resources.pref_dark_theme_title
 import shire.res.generated.resources.pref_debug_avatar_render_states_title
 import shire.res.generated.resources.pref_disable_typing_notice_in_public_rooms_summary
 import shire.res.generated.resources.pref_disable_typing_notice_in_public_rooms_title
@@ -113,8 +110,6 @@ import shire.res.generated.resources.pref_send_typing_notice_title
 import shire.res.generated.resources.pref_show_message_authenticity_warnings_title
 import shire.res.generated.resources.pref_show_dev_infos_summary
 import shire.res.generated.resources.pref_show_dev_infos_title
-import shire.res.generated.resources.pref_theme_follow_system_summary
-import shire.res.generated.resources.pref_theme_follow_system_title
 import shire.res.generated.resources.pref_view_hidden_events_title
 import shire.res.generated.resources.pref_view_redactions_title
 import shire.res.generated.resources.pref_window_transparency_summary
@@ -361,23 +356,12 @@ object ScPrefs {
     val INITIAL_WINDOW_HEIGHT = ScIntPref("INITIAL_WINDOW_HEIGHT", 1200, Res.string.pref_initial_window_height_title, Res.string.pref_initial_window_height_summary, minValue = 600, maxValue = 2160, supportedOnPlatform = scPrefPlatformSupport.desktopOnly)
     val HIDE_WINDOW_DECORATION = ScBoolPref("HIDE_WINDOW_DECORATION", false, Res.string.pref_hide_window_decoration_title, Res.string.pref_hide_window_decoration_summary, requiresWindowRecreation = true, supportedOnPlatform = scPrefPlatformSupport.desktopOnly)
     val ANIMATE_AVATARS = ScBoolPref("ANIMATE_AVATARS", false, Res.string.pref_animate_avatars_title, Res.string.pref_animate_avatars_summary)
-    val BACKGROUND_ALPHA_LIGHT = ScFloatPref("BACKGROUND_ALPHA_LIGHT", 1f, Res.string.pref_window_transparency_title, Res.string.pref_window_transparency_summary, minValue = 0f, maxValue = 1f, dependencies = HIDE_WINDOW_DECORATION.asDependencies(), stepSize = 0.01f, stringFormat = "%.2f", supportedOnPlatform = scPrefPlatformSupport.desktopOnly)
     val BACKGROUND_ALPHA_DARK = ScFloatPref("BACKGROUND_ALPHA_DARK", 1f, Res.string.pref_window_transparency_title, Res.string.pref_window_transparency_summary, minValue = 0f, maxValue = 1f, dependencies = HIDE_WINDOW_DECORATION.asDependencies(), stepSize = 0.01f, stringFormat = "%.2f", supportedOnPlatform = scPrefPlatformSupport.desktopOnly)
-    val THEME_FOLLOW_SYSTEM = ScBoolPref("THEME_FOLLOW_SYSTEM", true, Res.string.pref_theme_follow_system_title, Res.string.pref_theme_follow_system_summary)
-    val THEME_DARK = ScBoolPref("THEME_DARK", false, Res.string.pref_dark_theme_title, dependencies = listOf(THEME_FOLLOW_SYSTEM.toDependency(expect = false)))
     val BLACK_THEME = ScBoolPref(
         "BLACK_THEME",
         false,
         Res.string.pref_black_theme_title,
         Res.string.pref_black_theme_summary,
-        dependencies = listOf(
-            ScPrefFulfilledForAnyDependency(
-                listOf(
-                    THEME_FOLLOW_SYSTEM.toDependency(),
-                    THEME_DARK.toDependency(),
-                ),
-            ),
-        ),
     )
 
     // Moderation & safety
@@ -623,17 +607,10 @@ object ScPrefs {
                 FONT_SCALE,
             )),
             ScPrefCategory("GENERAL_APPEARANCE", Res.string.pref_category_general_appearance, null, listOf(
-                THEME_FOLLOW_SYSTEM,
-                THEME_DARK,
                 BLACK_THEME,
                 HIDE_WINDOW_DECORATION,
                 ANIMATE_AVATARS,
-                ScPrefCategory("THEME_LIGHT", Res.string.pref_category_theme_light, null, listOf(
-                    BACKGROUND_ALPHA_LIGHT,
-                )),
-                ScPrefCategory("THEME_DARK", Res.string.pref_category_theme_dark, null, listOf(
-                    BACKGROUND_ALPHA_DARK,
-                )),
+                BACKGROUND_ALPHA_DARK,
             )),
             ScPrefCategory("MODERATION_SAFETY", Res.string.pref_category_moderation_safety, null, listOf(
                 HIDE_INVITE_AVATARS,
