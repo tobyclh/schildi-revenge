@@ -43,6 +43,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.plus
@@ -50,6 +51,7 @@ import kotlinx.coroutines.withContext
 import org.matrix.rustcomponents.sdk.CallDeclineListener
 import org.matrix.rustcomponents.sdk.Receipts as RustReceipts
 import org.matrix.rustcomponents.sdk.ReceiptThread
+import org.matrix.rustcomponents.sdk.ThreadUnreadCountListener
 import org.matrix.rustcomponents.sdk.use
 import timber.log.Timber
 import uniffi.matrix_sdk_base.EncryptionState
@@ -394,4 +396,12 @@ class RustBaseRoom(
             }
         }
     }
+
+    override fun threadUnreadCount(threadId: ThreadId): Flow<Long> = mxCallbackFlow {
+        innerRoom.subscribeToThreadUnreadCount(threadId.value, object : ThreadUnreadCountListener {
+            override fun onUpdate(count: ULong) {
+                trySend(count.toLong())
+            }
+        })
+    }.flowOn(roomDispatcher)
 }

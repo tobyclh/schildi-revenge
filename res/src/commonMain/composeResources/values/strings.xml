@@ -781,6 +781,11 @@
         <item quantity="one">%1$d thread reply</item>
         <item quantity="other">%1$d thread replies</item>
     </plurals>
+    <plurals name="n_replies">
+        <item quantity="one">%1$d reply</item>
+        <item quantity="other">%1$d replies</item>
+    </plurals>
+    <string name="thread_unread_replies_count">%1$d/%2$d Unread</string>
 
     <string name="verification_request_title">Verification request</string>
     <string name="verification_incoming_request_prompt">Verification request: %1$s wants to verify %2$s</string>

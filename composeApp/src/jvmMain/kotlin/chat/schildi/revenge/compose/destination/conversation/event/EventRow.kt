@@ -165,8 +165,7 @@ fun EventRow(
             if (threadInfo is EventThreadInfo.ThreadRoot && event.eventId?.value != currentThreadId?.value) {
                 ThreadRootInfoRow(
                     threadInfo = threadInfo,
-                    sessionId = viewModel.sessionId,
-                    roomId = viewModel.roomId,
+                    viewModel = viewModel,
                     eventId = event.eventId,
                     messageIsOwn = event.isOwn,
                 )

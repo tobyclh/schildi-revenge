@@ -122,6 +122,7 @@ import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomAlias
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
+import io.element.android.libraries.matrix.api.core.ThreadId
 import io.element.android.libraries.matrix.api.core.UniqueId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.core.toRoomIdOrAlias
@@ -439,6 +440,9 @@ class ConversationViewModel(
     private val joinedRoom = baseRoom
         .map { it as? JoinedRoom }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun threadUnreadCount(threadId: ThreadId): Flow<Long> =
+        joinedRoom.flatMapLatest { it?.threadUnreadCount(threadId) ?: flowOf(0L) }
 
     override val roomInfo = baseRoom.flatMapLatest {
         it?.roomInfoFlow ?: flowOf(null)

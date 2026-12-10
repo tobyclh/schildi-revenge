@@ -269,6 +269,8 @@ interface BaseRoom : Closeable {
      */
     suspend fun threadRootIdForEvent(eventId: EventId): Result<ThreadId?>
 
+    fun threadUnreadCount(threadId: ThreadId): Flow<Long>
+
     /**
      * Destroy the room and release all resources associated to it.
      */
