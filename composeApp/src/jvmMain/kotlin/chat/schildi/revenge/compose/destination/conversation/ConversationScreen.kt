@@ -54,11 +54,13 @@ import chat.schildi.lib.preferences.ScPrefs
 import chat.schildi.revenge.Anim
 import chat.schildi.revenge.model.conversation.ConversationViewModel
 import chat.schildi.revenge.Destination
+import chat.schildi.revenge.DestinationStateHolder
 import chat.schildi.revenge.Dimens
 import chat.schildi.revenge.LocalDestinationState
 import chat.schildi.revenge.LocalMatrixBodyDrawStyle
 import chat.schildi.revenge.LocalMatrixBodyFormatter
 import chat.schildi.revenge.NavigationPreference
+import chat.schildi.revenge.UiState
 import chat.schildi.revenge.actions.FocusRole
 import chat.schildi.revenge.actions.LocalKeyboardActionHandler
 import chat.schildi.revenge.actions.LocalKeyboardActionProvider
@@ -112,6 +114,37 @@ fun ConversationScreen(
     modifier: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
 ) {
+    val destinationState = LocalDestinationState.current
+    if (destination.openAtUnreadThread && destination.timelineParams == null && destinationState != null) {
+        val useDetailsPane = ScPrefs.PREFER_CONVERSATION_DETAILS_SPLIT.value() &&
+            ScPrefs.ALLOW_THREADS_IN_DETAILS_PANE.value()
+        LaunchedEffect(destination, useDetailsPane) {
+            val threadId = UiState.currentClientFor(destination.sessionId)
+                ?.latestUnreadThread(destination.roomId)
+                ?.onFailure { Logger.w(it) { "Failed to find unread thread in ${destination.roomId}" } }
+                ?.getOrNull()
+            val state = destinationState.state.value
+            if (state.destination != destination) return@LaunchedEffect
+            val conversation = destination.copy(openAtUnreadThread = false)
+            val resolved = if (threadId == null) {
+                conversation
+            } else {
+                val thread = conversation.copy(timelineParams = CreateTimelineParams.Threaded(threadId))
+                if (useDetailsPane) {
+                    Destination.ConversationDetailsMultiPane(
+                        conversation = DestinationStateHolder.forInitialDestination(conversation),
+                        details = DestinationStateHolder.forInitialDestination(thread),
+                    )
+                } else {
+                    thread
+                }
+            }
+            destinationState.replaceWith(state.copy(destination = resolved, titleOverride = null))
+        }
+        SplashScreenContent(modifier.then(contentModifier))
+        return
+    }
+
     if (!destination.preferDetailsPane && requireSinglePaneLayout(DestinationEnum.ConversationDetailsSplit, ScPrefs.PREFER_CONVERSATION_DETAILS_SPLIT) { conversation ->
             Destination.ConversationDetailsMultiPane(
                 conversation = conversation,

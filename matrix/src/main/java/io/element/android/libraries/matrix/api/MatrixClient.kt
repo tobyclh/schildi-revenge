@@ -17,6 +17,7 @@ import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.MatrixPatterns
 import io.element.android.libraries.matrix.api.core.RoomAlias
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.ThreadId
 import io.element.android.libraries.matrix.api.core.RoomIdOrAlias
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.UserId
@@ -191,6 +192,8 @@ interface MatrixClient {
      * @return the room, or `null` if it is unknown to the client.
      */
     suspend fun getRoom(roomId: RoomId): BaseRoom?
+
+    suspend fun latestUnreadThread(roomId: RoomId): Result<ThreadId?>
 
     /**
      * Looks for an existing direct message room shared with [userId].

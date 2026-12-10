@@ -31,6 +31,7 @@ import io.element.android.libraries.matrix.api.core.DeviceId
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomAlias
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.ThreadId
 import io.element.android.libraries.matrix.api.core.RoomIdOrAlias
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.createroom.CreateRoomParameters
@@ -435,6 +436,14 @@ class RustMatrixClient(
 
     override suspend fun getRoom(roomId: RoomId): BaseRoom? = withContext(sessionDispatcher) {
         roomFactory.getBaseRoom(roomId)
+    }
+
+    override suspend fun latestUnreadThread(roomId: RoomId): Result<ThreadId?> = withContext(sessionDispatcher) {
+        runCatchingExceptions {
+            innerClient.getRoom(roomId.value)?.use { room ->
+                room.latestUnreadThread()?.let(::ThreadId)
+            }
+        }
     }
 
     override suspend fun getJoinedRoom(roomId: RoomId, scTimelineFilterSettings: ScTimelineFilterSettings): JoinedRoom? = withContext(sessionDispatcher) {

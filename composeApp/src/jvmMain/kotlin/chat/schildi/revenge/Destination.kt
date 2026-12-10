@@ -111,6 +111,7 @@ sealed interface Destination {
         // CV screen handles room previews but for some room types, showing the timeline is not appropriate
         val allowRoomTypeBasedReNavigation: Boolean = false,
         val preferOpenAtUnread: Boolean? = null,
+        val openAtUnreadThread: Boolean = false,
     ) : WithRoom {
         val preferDetailsPane = when (timelineParams) {
             null,

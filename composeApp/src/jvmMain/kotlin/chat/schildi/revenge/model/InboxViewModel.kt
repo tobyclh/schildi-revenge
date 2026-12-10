@@ -819,12 +819,13 @@ class InboxViewModel(
     }
 
     /** Consume the pending incoming share, if any, into the composer draft of the given room. */
-    fun consumePendingShareIntoDraft(context: ActionContext, sessionId: SessionId, roomId: RoomId) {
-        val share = IncomingShare.consume() ?: return
+    fun consumePendingShareIntoDraft(context: ActionContext, sessionId: SessionId, roomId: RoomId): Boolean {
+        val share = IncomingShare.consume() ?: return false
         val draftKey = DraftKey(sessionId, roomId, null)
         GlobalActionsScope.launch(Dispatchers.IO) {
             applyShare(context, draftKey, share)
         }
+        return true
     }
 
     fun getKeyboardActionProviderForRoom(

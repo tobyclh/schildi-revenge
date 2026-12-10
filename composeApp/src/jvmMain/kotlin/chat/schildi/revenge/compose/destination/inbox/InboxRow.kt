@@ -126,10 +126,13 @@ fun InboxRow(
                             secondaryAction = openContextMenu,
                             copyActions = plainTextCopyAction { room.summary.info.name },
                         ) {
-                            viewModel.consumePendingShareIntoDraft(actionContext, room.sessionId, room.summary.roomId)
+                            val openingShare = viewModel.consumePendingShareIntoDraft(actionContext, room.sessionId, room.summary.roomId)
                             Destination.Conversation(
                                 room.sessionId,
                                 room.summary.roomId,
+                                openAtUnreadThread = !openingShare &&
+                                    room.summary.info.currentUserMembership == CurrentUserMembership.JOINED &&
+                                    (room.summary.latestEvent as? LatestEventValue.Remote)?.isOwn == false,
                                 preferOpenAtUnread = if (!forceOpenAtUnread && room.summary.info.preferOpenAtBottom()) {
                                     false
                                 } else {
