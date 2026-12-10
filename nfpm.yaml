@@ -11,6 +11,12 @@ vendor: SchildiChat
 homepage: https://github.com/SchildiChat/schildichat-revenge
 license: AGPL-3.0-only
 
+overrides:
+  deb:
+    recommends:
+      - libheif1
+      - libheif-plugin-libde265
+
 contents:
   - src: ./composeApp/build/compose/binaries/main-release/linux-package-root/opt/schildichat-revenge/
     dst: /opt/schildichat-revenge/

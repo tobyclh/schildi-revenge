@@ -3,13 +3,18 @@ package io.element.android.libraries.matrix.ui.media.animated
 import android.os.Build
 import coil3.ImageLoader
 import coil3.decode.BitmapFactoryDecoder
+import coil3.ComponentRegistry
 import coil3.decode.Decoder
 import coil3.fetch.SourceFetchResult
 import coil3.gif.AnimatedImageDecoder
 import coil3.gif.GifDecoder
 import coil3.request.Options
 
-internal fun platformAnimatedImageDecoderFactory(): Decoder.Factory =
+internal fun ComponentRegistry.Builder.addPlatformImageDecoders() {
+    add(platformAnimatedImageDecoderFactory())
+}
+
+private fun platformAnimatedImageDecoderFactory(): Decoder.Factory =
     object : Decoder.Factory {
         private val animatedFactory: Decoder.Factory = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             AnimatedImageDecoder.Factory()

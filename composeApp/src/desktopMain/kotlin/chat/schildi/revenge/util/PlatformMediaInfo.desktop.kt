@@ -1,12 +1,17 @@
 package chat.schildi.revenge.util
 
 import chat.schildi.lib.util.SystemInfo
+import chat.schildi.revenge.media.LinuxHeif
+import coil3.decode.ImageSource
 import com.vanniktech.blurhash.BlurHash
 import io.element.android.libraries.matrix.api.timeline.InMemoryMediaThumbnail
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okio.Buffer
+import okio.FileSystem
+import okio.Path.Companion.toOkioPath
 import java.awt.RenderingHints
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
@@ -37,22 +42,44 @@ actual object MediaInfoUtil {
         } finally {
             try { iis?.close() } catch (_: Throwable) {}
         }
-        return MediaMeasures(null, null, null)
+        return file.imageSource().readHeif { MediaMeasures(width, height, null) }
+            ?: MediaMeasures(null, null, null)
     }
 
     actual fun probeImage(bytes: ByteArray): MediaMeasures {
-        val image = decodeImage(bytes) ?: return MediaMeasures(null, null, null)
+        val image = decodeImage(bytes) ?: return bytes.imageSource().readHeif { MediaMeasures(width, height, null) }
+            ?: MediaMeasures(null, null, null)
         return MediaMeasures(image.width, image.height, null)
     }
 
     actual fun generateImageBlurHash(file: File): String? {
-        val image = runCatching { ImageIO.read(file) }.getOrNull() ?: return null
+        val image = runCatching { ImageIO.read(file) }.getOrNull() ?: return file.imageSource().readHeif { blurHash() }
         return generateImageBlurHash(image)
     }
 
     actual fun generateImageBlurHash(bytes: ByteArray): String? {
-        val image = decodeImage(bytes) ?: return null
+        val image = decodeImage(bytes) ?: return bytes.imageSource().readHeif { blurHash() }
         return generateImageBlurHash(image)
+    }
+
+    private fun File.imageSource() = ImageSource(toOkioPath(), FileSystem.SYSTEM)
+    private fun ByteArray.imageSource() = ImageSource(Buffer().write(this), FileSystem.SYSTEM)
+
+    private fun <T> ImageSource.readHeif(block: LinuxHeif.() -> T): T? = use {
+        runCatching { if (LinuxHeif.supports(it)) LinuxHeif.read(it, block) else null }.getOrNull()
+    }
+
+    private fun LinuxHeif.blurHash(): String? {
+        val scale = (BLURHASH_MAX_DIMENSION.toDouble() / maxOf(width, height)).coerceAtMost(1.0)
+        val w = (width * scale).roundToInt().coerceAtLeast(1)
+        val h = (height * scale).roundToInt().coerceAtLeast(1)
+        return decode(w, h).use { bitmap ->
+            val image = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)
+            for (y in 0 until h) {
+                for (x in 0 until w) image.setRGB(x, y, bitmap.getColor(x, y))
+            }
+            generateImageBlurHash(image)
+        }
     }
 
     actual fun generateVideoThumbnail(file: File): GeneratedVideoThumbnail? {

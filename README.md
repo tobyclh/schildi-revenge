@@ -17,6 +17,8 @@ noticing/missing something particular that's not already tracked in an existing 
     - AUR: [schildichat-revenge-git](https://aur.archlinux.org/packages/schildichat-revenge-git)
     - Nixpkgs: [Schildi-Revenge](https://search.nixos.org/packages?channel=unstable&query=schildi-revenge#show=schildi-revenge)
 
+Linux HEIC/HEIF photos use libheif with an HEVC decoder. On Ubuntu, the decoder package is `libheif-plugin-libde265`.
+
 ## Main goals
 
 - Fully controllable via keyboard, including command mode and highly configurable key-bindings
