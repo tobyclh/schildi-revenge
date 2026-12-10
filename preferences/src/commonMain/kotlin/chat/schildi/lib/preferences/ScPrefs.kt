@@ -493,13 +493,13 @@ object ScPrefs {
     )
     val MESSAGE_SWIPE_ACTION_LEFT = ScStringListPref(
         "MESSAGE_SWIPE_ACTION_LEFT",
-        if (scPrefPlatformSupport.preferTouch) MessageSwipeAction.REPLY.name else MessageSwipeAction.NONE.name,
+        MessageSwipeAction.REPLY.name,
         messageSwipeActionEntries,
         Res.string.pref_message_swipe_action_left_title,
     )
     val MESSAGE_SWIPE_ACTION_RIGHT = ScStringListPref(
         "MESSAGE_SWIPE_ACTION_RIGHT",
-        if (scPrefPlatformSupport.preferTouch) MessageSwipeAction.COPY_EVENT_ID.name else MessageSwipeAction.NONE.name,
+        MessageSwipeAction.COPY_EVENT_ID.name,
         messageSwipeActionEntries,
         Res.string.pref_message_swipe_action_right_title,
     )
