@@ -13,3 +13,12 @@ internal actual val KeyEvent.layoutAwareKey: Key
 internal val android.view.KeyEvent.isHardwareEnter: Boolean
     get() = deviceId != KeyCharacterMap.VIRTUAL_KEYBOARD &&
         (keyCode == KEYCODE_ENTER || keyCode == KEYCODE_NUMPAD_ENTER)
+
+internal fun KeyboardActionHandler.onAndroidPreviewKeyEvent(event: KeyEvent): Boolean {
+    val native = event.nativeKeyEvent
+    return onPreviewKeyEvent(
+        event,
+        suppressRepeat = native.isHardwareEnter && native.repeatCount > 0,
+        enterDownTime = native.downTime.takeIf { native.keyCode == KEYCODE_ENTER || native.keyCode == KEYCODE_NUMPAD_ENTER },
+    )
+}

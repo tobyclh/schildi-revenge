@@ -18,6 +18,7 @@ data class ActionProvider(
     val keyActions: KeyboardActionProvider<*>? = null,
     val userIdSuggestionsProvider: UserIdSuggestionsProvider? = null,
     val roomContextSuggestionsProvider: RoomContextSuggestionsProvider? = null,
+    val isTextComposing: (() -> Boolean)? = null,
 ) {
     inline fun <reified T : InteractionAction>findInteractionAction(condition: (T) -> Boolean = { true }): T? {
         return when {
@@ -43,6 +44,7 @@ fun actionProvider(
     keyActions: KeyboardActionProvider<*>? = LocalKeyboardActionProvider.current,
     userIdSuggestionsProvider: UserIdSuggestionsProvider? = LocalUserIdSuggestionsProvider.current,
     roomContextSuggestionsProvider: RoomContextSuggestionsProvider? = LocalRoomContextSuggestionsProvider.current,
+    isTextComposing: (() -> Boolean)? = null,
 ): ActionProvider = remember(
     searchProvider,
     primaryAction,
@@ -54,6 +56,7 @@ fun actionProvider(
     keyActions,
     userIdSuggestionsProvider,
     roomContextSuggestionsProvider,
+    isTextComposing,
 ) {
     ActionProvider(
         searchProvider = searchProvider,
@@ -66,6 +69,7 @@ fun actionProvider(
         keyActions = keyActions,
         userIdSuggestionsProvider = userIdSuggestionsProvider,
         roomContextSuggestionsProvider = roomContextSuggestionsProvider,
+        isTextComposing = isTextComposing,
     )
 }
 

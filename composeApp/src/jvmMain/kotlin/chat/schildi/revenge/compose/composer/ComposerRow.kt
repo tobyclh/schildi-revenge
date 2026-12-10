@@ -48,6 +48,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +64,7 @@ import chat.schildi.revenge.preferences.value
 import chat.schildi.revenge.Dimens
 import chat.schildi.revenge.MessageFormatDefaults
 import chat.schildi.revenge.actions.FocusRole
+import chat.schildi.revenge.actions.actionProvider
 import chat.schildi.revenge.actions.currentActionContext
 import chat.schildi.revenge.compose.components.ScIconButton
 import chat.schildi.revenge.compose.components.WithTooltip
@@ -74,6 +76,7 @@ import chat.schildi.lib.preferences.ComposerFormat
 import chat.schildi.lib.preferences.toComposerFormatOrDefault
 import chat.schildi.revenge.compose.destination.conversation.event.message.MessageRenderContext
 import chat.schildi.revenge.compose.destination.conversation.event.message.toInlineContent
+import chat.schildi.revenge.compose.util.hasImeComposition
 import chat.schildi.revenge.matrixBodyDrawStyle
 import chat.schildi.revenge.matrixBodyFormatter
 import chat.schildi.revenge.model.ComposerRoomInfo
@@ -208,6 +211,8 @@ fun ComposerRow(
                 fontFamily = if (format == ComposerFormat.HTML) FontFamily.Monospace else baseTextStyle.fontFamily,
             )
             val textFieldState = viewModel.textFieldState.collectAsState().value
+            val currentTextFieldState = rememberUpdatedState(textFieldState)
+            val isTextComposing = remember { { currentTextFieldState.value.hasImeComposition() } }
             MatrixMarkdownTextField(
                 state = textFieldState,
                 features = if (format == ComposerFormat.MARKDOWN) markdownFeatures else emptySet(),
@@ -215,7 +220,11 @@ fun ComposerRow(
                 modifier = Modifier
                     .weight(1f)
                     .background(MaterialTheme.colorScheme.surface, Dimens.Conversation.Composer.shape)
-                    .keyFocusable(role = FocusRole.MESSAGE_COMPOSER, shape = Dimens.Conversation.Composer.shape) {
+                    .keyFocusable(
+                        role = FocusRole.MESSAGE_COMPOSER,
+                        actionProvider = actionProvider(isTextComposing = isTextComposing),
+                        shape = Dimens.Conversation.Composer.shape,
+                    ) {
                         resolveFocusableBorderColor(
                             keyboard = MaterialTheme.colorScheme.onSurface,
                             none = if (isFocused) {

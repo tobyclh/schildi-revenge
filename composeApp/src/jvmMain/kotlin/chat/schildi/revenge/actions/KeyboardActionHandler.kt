@@ -516,6 +516,7 @@ class KeyboardActionHandler(
     private val focusableTargets = ConcurrentHashMap<Uuid, FocusTarget>()
 
     private val pendingKeyTriggersInAction = ConcurrentHashMap<KeyTrigger, Unit>()
+    private var imeEnterDownTime: Long? = null
 
     init {
         UiState.globalMessageBoard.onEach { globalMessages ->
@@ -850,13 +851,23 @@ class KeyboardActionHandler(
 
     fun onPreviewKeyEvent(event: KeyEvent): Boolean = onPreviewKeyEvent(event, suppressRepeat = false)
 
-    internal fun onPreviewKeyEvent(event: KeyEvent, suppressRepeat: Boolean): Boolean {
+    internal fun onPreviewKeyEvent(event: KeyEvent, suppressRepeat: Boolean, enterDownTime: Long? = null): Boolean {
+        // Android can deliver the same press again through the activity after the IME commits.
+        if (enterDownTime != null && enterDownTime == imeEnterDownTime) return false
         val key = event.layoutAwareKey
         val trigger = event.toTrigger() ?: return false
+        val focused = currentFocused()
+        val isComposerEnter = focused?.role == FocusRole.MESSAGE_COMPOSER &&
+            (key == Key.Enter || key == Key.NumPadEnter)
+        if (isComposerEnter && event.type == KeyDown && focused?.actions?.isTextComposing?.invoke() == true) {
+            imeEnterDownTime = enterDownTime
+            return false
+        }
         if (suppressRepeat && event.type == KeyDown && pendingKeyTriggersInAction.containsKey(trigger)) {
             return true
         }
-        val focused = currentFocused()
+        // A held hardware Enter may finish conversion before its repeat events arrive.
+        if (isComposerEnter && suppressRepeat && event.type == KeyDown) return false
         val contextMenu = _currentOpenContextMenu.value
         val contextMenuEntries = contextMenu?.takeIf { keyboardPrimary.value }?.let {
             it.resolveMenuEntries(focusableTargets[it.focusId])
