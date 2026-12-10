@@ -1127,6 +1127,13 @@ class ConversationViewModel(
         DraftRepo.update(draftKey, auxState)
     }
 
+    internal fun dismissReplyQuote(): Boolean {
+        val key = draftKey ?: return false
+        if (DraftRepo.lookupDraft(key)?.auxState?.inReplyTo == null) return false
+        DraftRepo.update(key) { it.copy(inReplyTo = null) }
+        return true
+    }
+
     override fun toggleStickerMode() {
         draftKey ?: return
         DraftRepo.update(draftKey) {

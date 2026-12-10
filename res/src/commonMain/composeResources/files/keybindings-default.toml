@@ -19,7 +19,8 @@ conversation = [
 event = []
 user = []
 navigation = [
-    { key = "Escape", action = "NavigateCurrent", args = ["inbox"], destinations = ["Conversation", "Inbox", "members", "reactions", "receipts"] },
+    { key = "Escape", action = "DismissConversationContext", destinations = ["Conversation", "ConversationThread", "ConversationDetailsSplit", "Inbox", "InboxConversationSplit"] },
+    { key = "Escape", action = "NavigateCurrent", args = ["inbox"], destinations = ["Conversation", "ConversationDetailsSplit", "Inbox", "members", "reactions", "receipts"] },
 ]
 navigationItem = [
     { key = "Enter", action = "NavigateAuto" },

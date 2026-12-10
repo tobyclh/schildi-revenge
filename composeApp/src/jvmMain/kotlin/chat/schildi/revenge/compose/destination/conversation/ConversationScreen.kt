@@ -169,6 +169,14 @@ fun ConversationScreen(
 
     publishTitle(viewModel)
 
+    val holderId = destinationState?.state?.collectAsState()?.value?.holderId
+    DisposableEffect(keyHandler, holderId, viewModel) {
+        if (holderId != null) keyHandler.activeConversationModels[holderId] = viewModel
+        onDispose {
+            if (holderId != null) keyHandler.activeConversationModels.remove(holderId, viewModel)
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose {
             viewModel.onUiDispose()

@@ -47,6 +47,7 @@ import chat.schildi.revenge.compose.components.ContextMenuActionEntry
 import chat.schildi.revenge.compose.components.ContextMenuCallbackEntry
 import chat.schildi.revenge.compose.components.ContextMenuEntry
 import chat.schildi.revenge.compose.components.ContextMenuSubmenuEntry
+import chat.schildi.revenge.compose.destination.split.MultiPaneLayoutDestinationStateHolderWrapper
 import chat.schildi.revenge.compose.focus.AbstractFocusRequester
 import chat.schildi.revenge.compose.focus.FakeFocusRequester
 import chat.schildi.revenge.compose.focus.preferFocusChildren
@@ -86,6 +87,7 @@ import chat.schildi.revenge.model.SharedFile
 import chat.schildi.revenge.model.account.OAuthRepo
 import chat.schildi.revenge.model.verification.RevengeDeviceVerificationProvider
 import chat.schildi.revenge.model.account.RevengeOAUthRepo
+import chat.schildi.revenge.model.conversation.ConversationViewModel
 import chat.schildi.revenge.model.verification.ScIncomingVerificationRequest
 import chat.schildi.revenge.model.verification.ScOutgoingVerificationRequest
 import chat.schildi.revenge.model.joinRoomByIdOrAliasTracked
@@ -115,6 +117,7 @@ import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.createroom.CreateRoomParameters
 import io.element.android.libraries.matrix.api.createroom.RoomPreset
 import io.element.android.libraries.matrix.api.media.MediaSource
+import io.element.android.libraries.matrix.api.room.CreateTimelineParams
 import io.element.android.libraries.matrix.api.roomdirectory.RoomVisibility
 import io.element.android.libraries.matrix.api.verification.VerificationRequest
 import kotlinx.collections.immutable.ImmutableList
@@ -517,6 +520,7 @@ class KeyboardActionHandler(
 
     private val pendingKeyTriggersInAction = ConcurrentHashMap<KeyTrigger, Unit>()
     private var imeEnterDownTime: Long? = null
+    internal val activeConversationModels = mutableMapOf<Uuid, ConversationViewModel>()
 
     init {
         UiState.globalMessageBoard.onEach { globalMessages ->
@@ -863,7 +867,7 @@ class KeyboardActionHandler(
             imeEnterDownTime = enterDownTime
             return false
         }
-        if (suppressRepeat && event.type == KeyDown && pendingKeyTriggersInAction.containsKey(trigger)) {
+        if ((suppressRepeat || key == Key.Escape) && event.type == KeyDown && pendingKeyTriggersInAction.containsKey(trigger)) {
             return true
         }
         // A held hardware Enter may finish conversion before its repeat events arrive.
@@ -1879,6 +1883,44 @@ class KeyboardActionHandler(
         }
     }
 
+    private fun dismissConversationContext(holder: DestinationStateHolder?): Boolean {
+        holder ?: return false
+        val container = generateSequence(holder) { (it as? MultiPaneLayoutDestinationStateHolderWrapper)?.parent }
+            .map { it.state.value.destination }
+            .firstOrNull { it is Destination.InboxConversationMultiPane || it is Destination.ConversationDetailsMultiPane }
+        val chat = (container as? Destination.InboxConversationMultiPane)?.conversation ?: holder
+        val split = (container as? Destination.ConversationDetailsMultiPane)
+            ?: (chat.state.value.destination as? Destination.ConversationDetailsMultiPane)
+        val main = split?.conversation ?: chat
+
+        fun DestinationStateHolder.conversationModel(): ConversationViewModel? {
+            val view = state.value
+            val conversation = view.destination as? Destination.Conversation ?: return null
+            return activeConversationModels[view.holderId]?.takeIf {
+                it.sessionId == conversation.sessionId && it.roomId == conversation.roomId &&
+                    it.timelineParams == conversation.timelineParams
+            }
+        }
+        fun DestinationStateHolder.isThreadView() =
+            (state.value.destination as? Destination.Conversation)?.timelineParams is CreateTimelineParams.Threaded ||
+                conversationModel()?.threadId?.value != null
+
+        val thread = split?.details?.takeIf { it.isThreadView() }
+        for (pane in listOfNotNull(holder, thread, main).distinctBy { it.state.value.holderId }) {
+            if (pane.conversationModel()?.dismissReplyQuote() == true) return true
+        }
+        if (thread != null) {
+            thread.navigate(Destination.MultiPaneRoomInfoPlaceholder, NavigationPreference.REPLACE)
+            return true
+        }
+        val conversation = main.state.value.destination as? Destination.Conversation ?: return false
+        if (!main.isThreadView()) return false
+        val parent = conversation.parentConversation()
+            ?: conversation.copy(timelineParams = null, preferOpenAtUnread = false)
+        main.navigate(parent, NavigationPreference.REPLACE)
+        return true
+    }
+
     private val navigationActionHandler = object : KeyboardActionProvider<Action.Navigation> {
         override fun getPossibleActions() = Action.Navigation.entries.toSet()
         override fun ensureActionType(action: Action) = action as? Action.Navigation
@@ -1981,6 +2023,8 @@ class KeyboardActionHandler(
                         ?.orActionInapplicable()
                         ?: ActionResult.Inapplicable
                 }
+                Action.Navigation.DismissConversationContext ->
+                    dismissConversationContext(context.destinationStateHolder).orActionInapplicable()
             }
         }
     }
