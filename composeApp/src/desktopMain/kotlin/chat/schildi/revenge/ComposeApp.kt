@@ -8,6 +8,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.awt.awtEventOrNull
 import androidx.compose.ui.input.key.Key
@@ -45,11 +46,13 @@ import chat.schildi.revenge.model.verification.RevengeDeviceVerificationProvider
 import chat.schildi.revenge.notification.SyncingNotificationProcessor
 import chat.schildi.revenge.notification.DesktopNotifier
 import coil3.PlatformContext
+import co.touchlab.kermit.Logger
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.compose.resources.painterResource
 import shire.res.generated.resources.Res
 import shire.res.generated.resources.ic_launcher
 import java.awt.AWTEvent
+import java.awt.KeyEventDispatcher
 import java.awt.KeyboardFocusManager
 import java.awt.Toolkit
 import java.awt.event.KeyEvent as AwtKeyEvent
@@ -145,6 +148,9 @@ object ComposeApp {
                                 val localDensity = rememberScaledDensity()
 
                                 DisposableEffect(window) {
+                                    val awtFocusManager = KeyboardFocusManager.getCurrentKeyboardFocusManager()
+                                    val paneShortcuts = PaneShortcutDispatcher(window, keyHandler)
+                                    awtFocusManager.addKeyEventDispatcher(paneShortcuts)
                                     val listener = object : WindowAdapter() {
                                         override fun windowGainedFocus(e: WindowEvent) {
                                             keyHandler.onWindowFocusChanged(true)
@@ -176,6 +182,7 @@ object ComposeApp {
                                     }
 
                                     onDispose {
+                                        awtFocusManager.removeKeyEventDispatcher(paneShortcuts)
                                         window.removeWindowFocusListener(listener)
                                         mouseBackListener?.let { Toolkit.getDefaultToolkit().removeAWTEventListener(it) }
                                         keyHandler.onWindowFocusChanged(false)
@@ -205,8 +212,60 @@ object ComposeApp {
     }
 }
 
+// AWT input methods run before Compose's window key handlers. Catch the pane keys
+// while the composer still owns the original hardware event.
+@OptIn(InternalComposeUiApi::class)
+private class PaneShortcutDispatcher(
+    private val window: java.awt.Window,
+    private val handler: KeyboardActionHandler,
+) : KeyEventDispatcher {
+    private val log = Logger.withTag("PaneShortcut")
+    private var consumedLetter: Int? = null
+
+    override fun dispatchKeyEvent(event: AwtKeyEvent): Boolean {
+        if (event.component !== window && SwingUtilities.getWindowAncestor(event.component) !== window) {
+            consumedLetter = null
+            return false
+        }
+
+        if (event.id == AwtKeyEvent.KEY_TYPED) {
+            return when (consumedLetter) {
+                AwtKeyEvent.VK_V -> event.keyChar.lowercaseChar() == 'v' || event.keyChar == '\u0016'
+                AwtKeyEvent.VK_W -> event.keyChar.lowercaseChar() == 'w' || event.keyChar == '\u0017'
+                else -> false
+            }
+        }
+
+        consumedLetter = null
+        if (event.id == AwtKeyEvent.KEY_PRESSED &&
+            (event.keyCode == AwtKeyEvent.VK_V || event.extendedKeyCode == AwtKeyEvent.VK_V) &&
+            event.modifiersEx != 0
+        ) {
+            log.d { "Modified V arrived before text input: ctrl=${event.isControlDown}, shift=${event.isShiftDown}, alt=${event.isAltDown}, meta=${event.isMetaDown}" }
+        }
+        val composeEvent = KeyEvent(
+            key = Key(nativeKeyCode = event.keyCode, nativeKeyLocation = event.keyLocation),
+            type = if (event.id == AwtKeyEvent.KEY_PRESSED) KeyEventType.KeyDown else KeyEventType.KeyUp,
+            codePoint = event.keyChar.code,
+            isCtrlPressed = event.isControlDown,
+            isMetaPressed = event.isMetaDown,
+            isAltPressed = event.isAltDown,
+            isShiftPressed = event.isShiftDown,
+            nativeEvent = event,
+        )
+        val consumed = handler.handlePaneShortcut(composeEvent) { replayPaste(event) }
+        if (consumed && event.id == AwtKeyEvent.KEY_PRESSED) {
+            consumedLetter = event.keyCode
+        }
+        return consumed
+    }
+}
+
 private fun replayPaste(event: KeyEvent) {
-    val original = event.awtEventOrNull ?: return
+    event.awtEventOrNull?.let(::replayPaste)
+}
+
+private fun replayPaste(original: AwtKeyEvent) {
     val focusManager = KeyboardFocusManager.getCurrentKeyboardFocusManager()
     val component = original.component
     if (focusManager.focusOwner !== component) return
