@@ -125,7 +125,7 @@ object ComposeApp {
                                 icon = painterResource(Res.drawable.ic_launcher),
                                 onPreviewKeyEvent = { event ->
                                     browserBack.handle(event, keyHandler.singleColumnBackAction) ||
-                                        keyHandler.handlePaneShortcut(event) { replayPaste(event) } ||
+                                        keyHandler.handlePaneShortcut(event) { replayPrefix(event) } ||
                                         keyHandler.onPreviewKeyEvent(event)
                                 },
                                 onKeyEvent = keyHandler::onKeyEvent,
@@ -230,7 +230,7 @@ private class PaneShortcutDispatcher(
 
         if (event.id == AwtKeyEvent.KEY_TYPED) {
             return when (consumedLetter) {
-                AwtKeyEvent.VK_V -> event.keyChar.lowercaseChar() == 'v' || event.keyChar == '\u0016'
+                AwtKeyEvent.VK_B -> event.keyChar.lowercaseChar() == 'b' || event.keyChar == '\u0002'
                 AwtKeyEvent.VK_W -> event.keyChar.lowercaseChar() == 'w' || event.keyChar == '\u0017'
                 else -> false
             }
@@ -238,10 +238,10 @@ private class PaneShortcutDispatcher(
 
         consumedLetter = null
         if (event.id == AwtKeyEvent.KEY_PRESSED &&
-            (event.keyCode == AwtKeyEvent.VK_V || event.extendedKeyCode == AwtKeyEvent.VK_V) &&
+            (event.keyCode == AwtKeyEvent.VK_B || event.extendedKeyCode == AwtKeyEvent.VK_B) &&
             event.modifiersEx != 0
         ) {
-            log.d { "Modified V arrived before text input: ctrl=${event.isControlDown}, shift=${event.isShiftDown}, alt=${event.isAltDown}, meta=${event.isMetaDown}" }
+            log.d { "Pane prefix before text input: key=${event.keyCode}, ctrl=${event.isControlDown}, shift=${event.isShiftDown}, alt=${event.isAltDown}, meta=${event.isMetaDown}" }
         }
         val composeEvent = KeyEvent(
             key = Key(nativeKeyCode = event.keyCode, nativeKeyLocation = event.keyLocation),
@@ -253,7 +253,7 @@ private class PaneShortcutDispatcher(
             isShiftPressed = event.isShiftDown,
             nativeEvent = event,
         )
-        val consumed = handler.handlePaneShortcut(composeEvent) { replayPaste(event) }
+        val consumed = handler.handlePaneShortcut(composeEvent) { replayPrefix(event) }
         if (consumed && event.id == AwtKeyEvent.KEY_PRESSED) {
             consumedLetter = event.keyCode
         }
@@ -261,11 +261,11 @@ private class PaneShortcutDispatcher(
     }
 }
 
-private fun replayPaste(event: KeyEvent) {
-    event.awtEventOrNull?.let(::replayPaste)
+private fun replayPrefix(event: KeyEvent) {
+    event.awtEventOrNull?.let(::replayPrefix)
 }
 
-private fun replayPaste(original: AwtKeyEvent) {
+private fun replayPrefix(original: AwtKeyEvent) {
     val focusManager = KeyboardFocusManager.getCurrentKeyboardFocusManager()
     val component = original.component
     if (focusManager.focusOwner !== component) return

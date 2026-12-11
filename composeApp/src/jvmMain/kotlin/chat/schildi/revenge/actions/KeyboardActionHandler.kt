@@ -521,7 +521,7 @@ class KeyboardActionHandler(
     private val focusableTargets = ConcurrentHashMap<Uuid, FocusTarget>()
 
     private var chatListPrefix = false
-    private var replayingPanePaste = false
+    private var replayingPanePrefix = false
     private val consumedShortcutKeys = mutableSetOf<Key>()
     private var focusInboxOnLayout = false
 
@@ -937,8 +937,11 @@ class KeyboardActionHandler(
         }
     }
 
-    internal fun handlePaneShortcut(event: KeyEvent, replayPaste: () -> Unit): Boolean {
-        if (replayingPanePaste) return false
+    internal fun handlePaneShortcut(
+        event: KeyEvent,
+        replayPrefix: () -> Unit,
+    ): Boolean {
+        if (replayingPanePrefix) return false
         val key = event.layoutAwareKey
         if (event.type == KeyUp) return consumedShortcutKeys.remove(key)
         if (event.type != KeyDown) return false
@@ -949,9 +952,9 @@ class KeyboardActionHandler(
             Key.AltLeft.keyCode, Key.AltRight.keyCode, Key.MetaLeft.keyCode, Key.MetaRight.keyCode -> return false
         }
 
-        val isPrefix = (key.keyCode == Key.V.keyCode || event.key.keyCode == Key.V.keyCode) &&
-            event.isOnlyCtrlPressed
-        val isListKey = key.keyCode == Key.W.keyCode || event.key.keyCode == Key.W.keyCode
+        fun matches(expected: Key) = key.keyCode == expected.keyCode || event.key.keyCode == expected.keyCode
+        val isPrefix = matches(Key.B) && event.isOnlyCtrlPressed
+        val isListKey = matches(Key.W)
         if (key in consumedShortcutKeys && (isPrefix || isListKey)) return true
 
         focusInboxOnLayout = false
@@ -967,12 +970,12 @@ class KeyboardActionHandler(
 
         val consumed = when {
             isPrefix && wasPrefixed -> {
-                // Send a literal Ctrl+V through the normal paste path.
-                replayingPanePaste = true
+                // Repeating the prefix sends the original shortcut to the focused control.
+                replayingPanePrefix = true
                 try {
-                    replayPaste()
+                    replayPrefix()
                 } finally {
-                    replayingPanePaste = false
+                    replayingPanePrefix = false
                 }
                 true
             }
