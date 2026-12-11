@@ -935,6 +935,9 @@ class KeyboardActionHandler(
         }
     }
 
+    internal fun handlePaneShortcut(event: KeyEvent): Boolean =
+        handlePaneShortcut(event, event.layoutAwareKey, currentFocused())
+
     private fun handlePaneShortcut(event: KeyEvent, key: Key, focused: FocusTarget?): Boolean {
         if (event.type == KeyUp) return consumedShortcutKeys.remove(key)
         if (event.type != KeyDown) return false

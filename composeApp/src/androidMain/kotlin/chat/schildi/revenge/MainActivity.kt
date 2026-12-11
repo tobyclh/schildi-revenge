@@ -20,10 +20,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.KeyEvent as ComposeKeyEvent
+import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -165,9 +167,11 @@ class MainActivity : ComponentActivity() {
                 key(UiState.currentLocale.collectAsState().value) {
                     WindowContent(
                         destinationStateHolder,
-                        modifier = androidx.compose.ui.Modifier.onSizeChanged {
-                            handler.windowCoordinates = density.run { it.toSize().toRect() }
-                        },
+                        modifier = Modifier
+                            .onPreInterceptKeyBeforeSoftKeyboard { handler.handlePaneShortcut(it) }
+                            .onSizeChanged {
+                                handler.windowCoordinates = density.run { it.toSize().toRect() }
+                            },
                     )
                 }
             }
