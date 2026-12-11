@@ -518,6 +518,10 @@ class KeyboardActionHandler(
 
     private val focusableTargets = ConcurrentHashMap<Uuid, FocusTarget>()
 
+    private var chatListPrefix = false
+    private val consumedShortcutKeys = mutableSetOf<Key>()
+    private var focusInboxOnLayout = false
+
     private val pendingKeyTriggersInAction = ConcurrentHashMap<KeyTrigger, Unit>()
     private var imeEnterDownTime: Long? = null
     internal val activeConversationModels = mutableMapOf<Uuid, ConversationViewModel>()
@@ -859,8 +863,9 @@ class KeyboardActionHandler(
         // Android can deliver the same press again through the activity after the IME commits.
         if (enterDownTime != null && enterDownTime == imeEnterDownTime) return false
         val key = event.layoutAwareKey
-        val trigger = event.toTrigger() ?: return false
         val focused = currentFocused()
+        if (handlePaneShortcut(event, key, focused)) return true
+        val trigger = event.toTrigger() ?: return false
         val isComposerEnter = focused?.role == FocusRole.MESSAGE_COMPOSER &&
             (key == Key.Enter || key == Key.NumPadEnter)
         if (isComposerEnter && event.type == KeyDown && focused?.actions?.isTextComposing?.invoke() == true) {
@@ -927,6 +932,70 @@ class KeyboardActionHandler(
             }
 
             else -> false
+        }
+    }
+
+    private fun handlePaneShortcut(event: KeyEvent, key: Key, focused: FocusTarget?): Boolean {
+        if (event.type == KeyUp) return consumedShortcutKeys.remove(key)
+        if (event.type != KeyDown) return false
+
+        val isPrefix = key == Key.B && event.isOnlyCtrlPressed
+        if (key in consumedShortcutKeys && (isPrefix || key == Key.W)) return true
+
+        focusInboxOnLayout = false
+        val isChatListShortcut = chatListPrefix && key == Key.W && event.isNoModifierPressed
+        chatListPrefix = false
+        if (_currentOpenContextMenu.value != null || mode.value != KeyboardActionMode.Navigation) return false
+
+        val consumed = when {
+            isPrefix -> {
+                chatListPrefix = true
+                true
+            }
+            isChatListShortcut -> {
+                scope.launch { focusChatList(focused) }
+                true
+            }
+            event.isNoModifierPressed && (key == Key.PageUp || key == Key.PageDown) -> {
+                val destination = focused?.destination() ?: return false
+                if (destination.destinationStateHolder?.state?.value?.destination !is Destination.Conversation) {
+                    return false
+                }
+                val timeline = destination.actions?.listActions ?: return false
+                timeline.scrollByPage(scope, if (key == Key.PageUp) -1f else 1f)
+                true
+            }
+            else -> false
+        }
+        if (consumed) consumedShortcutKeys.add(key)
+        return consumed
+    }
+
+    private fun focusChatList(focused: FocusTarget?) {
+        _keyboardPrimary.value = true
+        val inbox = focusableTargets.values.firstOrNull {
+            it.role == FocusRole.DESTINATION_ROOT_CONTAINER &&
+                it.destinationStateHolder?.state?.value?.destination == Destination.Inbox
+        }
+        if (inbox != null) {
+            if (focused?.role == FocusRole.LIST_ITEM && focused.destination()?.id == inbox.id) return
+            if (findVisibleListItemStart(inbox.id)?.focusRequester?.requestFocus() != true) {
+                inbox.focusRequester.requestFocus()
+                focusInboxOnLayout = true
+            }
+            return
+        }
+
+        val holder = focused?.destinationStateHolder ?: return
+        val split = generateSequence(holder) { (it as? MultiPaneLayoutDestinationStateHolderWrapper)?.parent }
+            .map { it.state.value.destination }
+            .filterIsInstance<Destination.InboxConversationMultiPane>()
+            .firstOrNull()
+        focusInboxOnLayout = true
+        if (split != null) {
+            split.conversation.navigate(Destination.MultiPaneConversationPlaceholder, NavigationPreference.REPLACE)
+        } else {
+            holder.navigate(Destination.Inbox, NavigationPreference.REPLACE)
         }
     }
 
@@ -2874,6 +2943,15 @@ class KeyboardActionHandler(
             destinationStateHolder,
             actions,
         )
+        if (focusInboxOnLayout && role == FocusRole.LIST_ITEM && !bounds.isEmpty &&
+            destinationStateHolder?.state?.value?.destination == Destination.Inbox
+        ) {
+            scope.launch {
+                if (focusInboxOnLayout && focusableTargets[target]?.focusRequester?.requestFocus() == true) {
+                    focusInboxOnLayout = false
+                }
+            }
+        }
     }
 
     fun unregisterFocusTarget(target: Uuid) {
@@ -3412,6 +3490,11 @@ class KeyboardActionHandler(
 
     fun onWindowFocusChanged(isFocused: Boolean) {
         _isWindowFocused.value = isFocused
+        if (!isFocused) {
+            chatListPrefix = false
+            consumedShortcutKeys.clear()
+            focusInboxOnLayout = false
+        }
     }
 
     private fun ContextMenuFocus.resolveMenuEntries(target: FocusTarget?): List<ContextMenuEntry>? {
