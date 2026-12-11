@@ -16,7 +16,9 @@ import androidx.compose.ui.input.key.KeyEventType.Companion.KeyDown
 import androidx.compose.ui.input.key.KeyEventType.Companion.KeyUp
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
@@ -941,19 +943,27 @@ class KeyboardActionHandler(
         if (event.type == KeyUp) return consumedShortcutKeys.remove(key)
         if (event.type != KeyDown) return false
 
-        // Pressing or releasing Ctrl between the two keys leaves the prefix armed.
-        when (key) {
-            Key.CtrlLeft, Key.CtrlRight, Key.ShiftLeft, Key.ShiftRight,
-            Key.AltLeft, Key.AltRight, Key.MetaLeft, Key.MetaRight -> return false
+        // Modifier transitions must not disarm the prefix.
+        when (event.key.keyCode) {
+            Key.CtrlLeft.keyCode, Key.CtrlRight.keyCode, Key.ShiftLeft.keyCode, Key.ShiftRight.keyCode,
+            Key.AltLeft.keyCode, Key.AltRight.keyCode, Key.MetaLeft.keyCode, Key.MetaRight.keyCode -> return false
         }
 
-        val isPrefix = key.keyCode == Key.V.keyCode && event.isOnlyCtrlPressed
-        if (key in consumedShortcutKeys && (isPrefix || key.keyCode == Key.W.keyCode)) return true
+        val isPrefix = (key.keyCode == Key.V.keyCode || event.key.keyCode == Key.V.keyCode) &&
+            event.isOnlyCtrlPressed
+        val isListKey = key.keyCode == Key.W.keyCode || event.key.keyCode == Key.W.keyCode
+        if (key in consumedShortcutKeys && (isPrefix || isListKey)) return true
 
         focusInboxOnLayout = false
         val wasPrefixed = chatListPrefix
         chatListPrefix = false
-        if (_currentOpenContextMenu.value != null || mode.value != KeyboardActionMode.Navigation) return false
+        val focused = currentFocused(fallbackToRoot = false)
+        if (isPrefix || wasPrefixed) {
+            log.d { "Chat list shortcut: prefix=$isPrefix, armed=$wasPrefixed, listKey=$isListKey, focus=${focused?.role}" }
+        }
+        if (_currentOpenContextMenu.value != null || focused?.role in listOf(FocusRole.SEARCH_BAR, FocusRole.COMMAND_BAR)) {
+            return false
+        }
 
         val consumed = when {
             isPrefix && wasPrefixed -> {
@@ -970,9 +980,9 @@ class KeyboardActionHandler(
                 chatListPrefix = true
                 true
             }
-            wasPrefixed && key.keyCode == Key.W.keyCode && (event.isNoModifierPressed || event.isOnlyCtrlPressed) -> {
-                val focused = currentFocused()
-                scope.launch { focusChatList(focused) }
+            wasPrefixed && isListKey && !event.isAltPressed && !event.isMetaPressed -> {
+                val target = focused ?: currentFocused()
+                scope.launch { focusChatList(target) }
                 true
             }
             wasPrefixed && key.keyCode == Key.Escape.keyCode && event.isNoModifierPressed -> true
@@ -992,6 +1002,7 @@ class KeyboardActionHandler(
     }
 
     private fun focusChatList(focused: FocusTarget?) {
+        updateMode { KeyboardActionMode.Navigation }
         _keyboardPrimary.value = true
         val inbox = focusableTargets.values.firstOrNull {
             it.role == FocusRole.DESTINATION_ROOT_CONTAINER &&
@@ -999,7 +1010,12 @@ class KeyboardActionHandler(
         }
         if (inbox != null) {
             if (focused?.role == FocusRole.LIST_ITEM && focused.destination()?.id == inbox.id) return
-            if (findVisibleListItemStart(inbox.id)?.focusRequester?.requestFocus() != true) {
+            val focusedRoom = findFocusableListItems(inbox.id)
+                .filter { it.role == FocusRole.LIST_ITEM && !it.coordinates.isEmpty }
+                .sortedWith(compareBy<FocusTarget> { !it.isFullyVisible }.thenBy { it.coordinates.top })
+                .any { it.focusRequester.requestFocus() }
+            log.d { "Chat list shortcut: focused room=$focusedRoom" }
+            if (!focusedRoom) {
                 inbox.focusRequester.requestFocus()
                 focusInboxOnLayout = true
             }
@@ -3512,6 +3528,7 @@ class KeyboardActionHandler(
     fun onWindowFocusChanged(isFocused: Boolean) {
         _isWindowFocused.value = isFocused
         if (!isFocused) {
+            if (chatListPrefix) log.d { "Chat list shortcut: window lost focus" }
             chatListPrefix = false
             consumedShortcutKeys.clear()
             focusInboxOnLayout = false
