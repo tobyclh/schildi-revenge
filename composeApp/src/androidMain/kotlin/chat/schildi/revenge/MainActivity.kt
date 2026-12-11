@@ -168,7 +168,7 @@ class MainActivity : ComponentActivity() {
                     WindowContent(
                         destinationStateHolder,
                         modifier = Modifier
-                            .onPreInterceptKeyBeforeSoftKeyboard { handler.handlePaneShortcut(it) }
+                            .onPreInterceptKeyBeforeSoftKeyboard { handlePaneShortcut(handler, it) }
                             .onSizeChanged {
                                 handler.windowCoordinates = density.run { it.toSize().toRect() }
                             },
@@ -181,9 +181,17 @@ class MainActivity : ComponentActivity() {
     private var keyHandler: KeyboardActionHandler? = null
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        return keyHandler?.onAndroidPreviewKeyEvent(ComposeKeyEvent(event)) == true ||
-            super.dispatchKeyEvent(event)
+        val composeEvent = ComposeKeyEvent(event)
+        return keyHandler?.let { handler ->
+            handlePaneShortcut(handler, composeEvent) || handler.onAndroidPreviewKeyEvent(composeEvent)
+        } == true || super.dispatchKeyEvent(event)
     }
+
+    private fun handlePaneShortcut(handler: KeyboardActionHandler, event: ComposeKeyEvent): Boolean =
+        handler.handlePaneShortcut(event) {
+            dispatchKeyEvent(event.nativeKeyEvent)
+            dispatchKeyEvent(KeyEvent.changeAction(event.nativeKeyEvent, KeyEvent.ACTION_UP))
+        }
 
     override fun onResume() {
         super.onResume()

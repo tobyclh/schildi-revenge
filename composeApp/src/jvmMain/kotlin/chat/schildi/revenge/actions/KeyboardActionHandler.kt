@@ -128,6 +128,8 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toPersistentHashSet
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.BufferOverflow
@@ -518,7 +520,9 @@ class KeyboardActionHandler(
 
     private val focusableTargets = ConcurrentHashMap<Uuid, FocusTarget>()
 
-    private var chatListPrefix = false
+    private var pendingPanePaste: (() -> Unit)? = null
+    private var panePasteTimeout: Job? = null
+    private var replayingPanePaste = false
     private val consumedShortcutKeys = mutableSetOf<Key>()
     private var focusInboxOnLayout = false
 
@@ -864,7 +868,6 @@ class KeyboardActionHandler(
         if (enterDownTime != null && enterDownTime == imeEnterDownTime) return false
         val key = event.layoutAwareKey
         val focused = currentFocused()
-        if (handlePaneShortcut(event, key, focused)) return true
         val trigger = event.toTrigger() ?: return false
         val isComposerEnter = focused?.role == FocusRole.MESSAGE_COMPOSER &&
             (key == Key.Enter || key == Key.NumPadEnter)
@@ -935,32 +938,38 @@ class KeyboardActionHandler(
         }
     }
 
-    internal fun handlePaneShortcut(event: KeyEvent): Boolean =
-        handlePaneShortcut(event, event.layoutAwareKey, currentFocused())
-
-    private fun handlePaneShortcut(event: KeyEvent, key: Key, focused: FocusTarget?): Boolean {
+    internal fun handlePaneShortcut(event: KeyEvent, replayPaste: () -> Unit): Boolean {
+        if (replayingPanePaste) return false
+        val key = event.layoutAwareKey
         if (event.type == KeyUp) return consumedShortcutKeys.remove(key)
         if (event.type != KeyDown) return false
 
-        val isPrefix = key == Key.B && event.isOnlyCtrlPressed
+        val isPrefix = key == Key.V && event.isOnlyCtrlPressed
         if (key in consumedShortcutKeys && (isPrefix || key == Key.W)) return true
 
         focusInboxOnLayout = false
-        val isChatListShortcut = chatListPrefix && key == Key.W && event.isNoModifierPressed
-        chatListPrefix = false
-        if (_currentOpenContextMenu.value != null || mode.value != KeyboardActionMode.Navigation) return false
+        val shortcutsAvailable = _currentOpenContextMenu.value == null && mode.value == KeyboardActionMode.Navigation
+        val isChatListShortcut = shortcutsAvailable && pendingPanePaste != null &&
+            key == Key.W && event.isNoModifierPressed
+        finishPanePrefix(paste = !isChatListShortcut)
+        if (!shortcutsAvailable) return false
 
         val consumed = when {
             isPrefix -> {
-                chatListPrefix = true
+                pendingPanePaste = replayPaste
+                panePasteTimeout = scope.launch {
+                    delay(500)
+                    finishPanePrefix(paste = true)
+                }
                 true
             }
             isChatListShortcut -> {
+                val focused = currentFocused()
                 scope.launch { focusChatList(focused) }
                 true
             }
             event.isNoModifierPressed && (key == Key.PageUp || key == Key.PageDown) -> {
-                val destination = focused?.destination() ?: return false
+                val destination = currentFocused()?.destination() ?: return false
                 if (destination.destinationStateHolder?.state?.value?.destination !is Destination.Conversation) {
                     return false
                 }
@@ -972,6 +981,21 @@ class KeyboardActionHandler(
         }
         if (consumed) consumedShortcutKeys.add(key)
         return consumed
+    }
+
+    private fun finishPanePrefix(paste: Boolean) {
+        val replay = pendingPanePaste
+        pendingPanePaste = null
+        panePasteTimeout?.cancel()
+        panePasteTimeout = null
+        if (paste && replay != null) {
+            replayingPanePaste = true
+            try {
+                replay()
+            } finally {
+                replayingPanePaste = false
+            }
+        }
     }
 
     private fun focusChatList(focused: FocusTarget?) {
@@ -2963,6 +2987,7 @@ class KeyboardActionHandler(
     }
 
     fun handlePointer(position: Offset, type: PointerEventType, pointerType: PointerType) {
+        if (type == PointerEventType.Press) finishPanePrefix(paste = true)
         val previous = _lastPointerPosition
         // Don't action if nothing changed
         if (_lastPointerPosition == position) {
@@ -3494,7 +3519,7 @@ class KeyboardActionHandler(
     fun onWindowFocusChanged(isFocused: Boolean) {
         _isWindowFocused.value = isFocused
         if (!isFocused) {
-            chatListPrefix = false
+            finishPanePrefix(paste = false)
             consumedShortcutKeys.clear()
             focusInboxOnLayout = false
         }

@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.awt.awtEventOrNull
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -49,7 +50,9 @@ import org.jetbrains.compose.resources.painterResource
 import shire.res.generated.resources.Res
 import shire.res.generated.resources.ic_launcher
 import java.awt.AWTEvent
+import java.awt.KeyboardFocusManager
 import java.awt.Toolkit
+import java.awt.event.KeyEvent as AwtKeyEvent
 import java.awt.event.AWTEventListener
 import java.awt.event.MouseEvent
 import java.awt.event.WindowAdapter
@@ -119,6 +122,7 @@ object ComposeApp {
                                 icon = painterResource(Res.drawable.ic_launcher),
                                 onPreviewKeyEvent = { event ->
                                     browserBack.handle(event, keyHandler.singleColumnBackAction) ||
+                                        keyHandler.handlePaneShortcut(event) { replayPaste(event) } ||
                                         keyHandler.onPreviewKeyEvent(event)
                                 },
                                 onKeyEvent = keyHandler::onKeyEvent,
@@ -198,6 +202,19 @@ object ComposeApp {
                 }
             }
         }
+    }
+}
+
+private fun replayPaste(event: KeyEvent) {
+    val original = event.awtEventOrNull ?: return
+    val focusManager = KeyboardFocusManager.getCurrentKeyboardFocusManager()
+    val component = original.component
+    if (focusManager.focusOwner !== component) return
+    for (id in listOf(AwtKeyEvent.KEY_PRESSED, AwtKeyEvent.KEY_RELEASED)) {
+        focusManager.redispatchEvent(component, AwtKeyEvent(
+            component, id, original.`when`, original.modifiersEx,
+            original.keyCode, original.keyChar, original.keyLocation,
+        ))
     }
 }
 
