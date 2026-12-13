@@ -12,9 +12,14 @@ import io.element.android.libraries.matrix.api.timeline.item.event.MessageConten
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageFormat
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageTypeWithAttachment
 import io.element.android.libraries.matrix.api.timeline.item.event.TextLikeMessageType
+import io.element.android.libraries.matrix.api.timeline.item.event.VideoMessageType
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 data class MessageMetadata(
     val preFormattedContent: MatrixBodyParseResult? = null,
+    val isGifVideo: Boolean = false,
 )
 
 data class ScTimelineItem(
@@ -32,7 +37,13 @@ fun MatrixTimelineItem.toScTimelineItem(
 ): ScTimelineItem {
     return when (this) {
         is MatrixTimelineItem.Event -> {
-            ScTimelineItem(this, event.content.messageMetadata(parser, style))
+            val metadata = event.content.messageMetadata(parser, style)
+            val video = (event.content as? MessageContent)?.type as? VideoMessageType
+            // The SDK drops the bridge's custom fields when mapping VideoInfo.
+            val gif = video?.info?.mimetype == "video/mp4" &&
+                (video.info?.size ?: 0) in 1L..MAX_GIF_VIDEO_BYTES &&
+                isGifVideo(event.timelineItemDebugInfoProvider().originalJson)
+            ScTimelineItem(this, if (gif) metadata.copy(isGifVideo = true) else metadata)
         }
         is MatrixTimelineItem.Virtual,
         MatrixTimelineItem.Other -> ScTimelineItem(this)
@@ -64,4 +75,16 @@ fun EventContent.messageMetadata(
         else -> null
     }
     return MessageMetadata(preFormattedContent)
+}
+
+internal const val MAX_GIF_VIDEO_BYTES = 16L * 1024 * 1024
+
+internal fun isGifVideo(json: String?): Boolean {
+    if (json == null) return false
+    val event = runCatching { Json.parseToJsonElement(json) }.getOrNull() as? JsonObject
+    val content = event?.get("content") as? JsonObject
+    val info = content?.get("info") as? JsonObject ?: return false
+    return info["fi.mau.gif"] == JsonPrimitive(true) &&
+        info["fi.mau.autoplay"] != JsonPrimitive(false) &&
+        info["fi.mau.loop"] != JsonPrimitive(false)
 }

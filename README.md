@@ -44,6 +44,7 @@ Linux HEIC/HEIF photos use libheif with an HEVC decoder. On Ubuntu, the decoder 
 ## Features
 
 - Complete formatted message rendering support
+- Inline playback of animated GIFs and bridged MP4s marked `fi.mau.gif` (up to 16 MiB). Desktop MP4 playback needs `ffmpeg` on the app’s PATH with a decoder for the video codec. Android uses the system media player.
 - Configurable key bindings
 - Send formatted text messages and attachment captions as Markdown, HTML or plaintext
 - Hierarchical space navigation

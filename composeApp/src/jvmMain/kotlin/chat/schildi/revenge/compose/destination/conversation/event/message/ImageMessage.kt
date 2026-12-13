@@ -2,6 +2,7 @@ package chat.schildi.revenge.compose.destination.conversation.event.message
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
@@ -163,7 +164,7 @@ fun ColumnScope.ImageMessageContent(
     shape: Shape = Dimens.Conversation.messageBubbleShape,
     onCaptionTextLayout: (TextLayoutResult?) -> Unit = {},
     allowShowMedia: Boolean = LocalMediaPolicy.current.shouldShow(eventId),
-    overlay: @Composable () -> Unit = {
+    overlay: @Composable BoxScope.() -> Unit = {
         if (!allowShowMedia) {
             BlockedMediaOverlay()
         }
