@@ -83,6 +83,10 @@ fun DraftType.canSendEmpty() = when (this) {
 }
 
 
+data class VoiceTrim(val startMs: Long, val endMs: Long) {
+    val lengthMs get() = endMs - startMs
+}
+
 sealed interface Attachment {
     val file: File
     val isFileAppOwned: Boolean
@@ -96,6 +100,15 @@ sealed interface Attachment {
         val audioInfo: AudioInfo,
         override val isFileAppOwned: Boolean = false,
     ) : Attachment
+    data class Voice(
+        override val file: File,
+        val audioInfo: AudioInfo,
+        val waveform: List<Float>,
+        val trim: VoiceTrim? = null,
+    ) : Attachment {
+        override val isFileAppOwned = true
+    }
+
     data class Generic(
         override val file: File,
         val fileInfo: FileInfo,

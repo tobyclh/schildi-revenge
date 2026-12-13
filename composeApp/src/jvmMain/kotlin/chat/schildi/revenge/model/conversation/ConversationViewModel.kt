@@ -62,7 +62,11 @@ import chat.schildi.revenge.model.ComposerState
 import chat.schildi.revenge.model.ComposerSuggestion
 import chat.schildi.revenge.model.ComposerSuggestionsProvider
 import chat.schildi.revenge.model.ComposerSuggestionsState
+import chat.schildi.revenge.compose.media.canSendSelection
+import chat.schildi.revenge.compose.media.peakBuckets
+import chat.schildi.revenge.compose.media.renderSelection
 import chat.schildi.revenge.model.ComposerViewModel
+import chat.schildi.revenge.model.VoiceTrim
 import chat.schildi.revenge.model.DraftAuxState
 import chat.schildi.revenge.model.DraftKey
 import chat.schildi.revenge.model.DraftRepo
@@ -1355,6 +1359,10 @@ class ConversationViewModel(
                                     ).scheduleAttachmentCleanup(attachment)
                                 }
 
+                                is Attachment.Voice -> {
+                                    sendVoiceAttachment(currentTimeline, attachment, draft.inReplyTo?.eventId)
+                                }
+
                                 is Attachment.Generic -> {
                                     currentTimeline.sendFile(
                                         file = attachment.file,
@@ -1438,11 +1446,20 @@ class ConversationViewModel(
                     ActionResult.Success()
                 } else {
                     log.w("Failed to send message in $roomId", result.exceptionOrNull())
-                    ActionResult.Failure("Failed to send message")
+                    if ((draft.attachment as? Attachment.Voice)?.trim != null) {
+                        ActionResult.Failure("Failed to send trimmed voice message")
+                    } else {
+                        ActionResult.Failure("Failed to send message")
+                    }
                 }
             } finally {
                 if (sent) {
-                    DraftRepo.deleteDraft(draftKey)
+                    val current = DraftRepo.lookupDraft(draftKey)
+                    if (draft.attachment is Attachment.Voice && current != null && draft.rawBody.isNotEmpty()) {
+                        DraftRepo.replace(draftKey, DraftStateWrapper(textFieldState = current.textFieldState))
+                    } else {
+                        DraftRepo.deleteDraft(draftKey)
+                    }
                 }
                 DraftRepo.clearSendInProgress(draftKey)
             }
@@ -1462,6 +1479,7 @@ class ConversationViewModel(
             permissions?.canSendMessages
         }
         if (canSend == false) return null
+        if ((draft.attachment as? Attachment.Voice)?.canSendSelection() == false) return null
         if (draft.isEmpty() && (!draft.type.canSendEmpty() || !scPreferencesStore.getCachedOrDefaultValue(ScPrefs.ALLOW_EMPTY_MESSAGE_SEND))) {
             log.w("Refuse to send blank message")
             return null
@@ -1527,8 +1545,11 @@ class ConversationViewModel(
 
     override fun clearComposer(clearHistory: Boolean): ActionResult {
         draftKey ?: return ActionResult.Inapplicable
+        val clearedVoice = DraftRepo.lookupDraft(draftKey)?.auxState?.attachment is Attachment.Voice &&
+            clearAttachment() is ActionResult.Success
         return if (clearHistory) {
-            DraftRepo.replace(draftKey, DraftStateWrapper()).orActionInapplicable()
+            val replaced = DraftRepo.replace(draftKey, DraftStateWrapper())
+            (replaced || clearedVoice).orActionInapplicable()
         } else {
             var changedText = false
             var changedAux = false
@@ -1541,7 +1562,34 @@ class ConversationViewModel(
                 changedAux = it != newAux
                 newAux
             }
-            (changedText || changedAux).orActionInapplicable()
+            (changedText || changedAux || clearedVoice).orActionInapplicable()
+        }
+    }
+
+    private suspend fun sendVoiceAttachment(
+        timeline: Timeline,
+        original: Attachment.Voice,
+        replyTo: EventId?,
+    ): Result<MediaUploadHandler> {
+        val selection = try {
+            original.renderSelection()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
+        var accepted = false
+        try {
+            return timeline.sendVoiceMessage(
+                file = selection.file,
+                audioInfo = selection.audioInfo,
+                waveform = peakBuckets(selection.waveform, 120),
+                inReplyToEventId = replyTo,
+            ).scheduleAttachmentCleanup(selection).also { accepted = it.isSuccess }
+        } finally {
+            if (selection !== original) {
+                if (accepted) original.deleteIfAppOwned() else selection.deleteIfAppOwned()
+            }
         }
     }
 
@@ -1562,6 +1610,32 @@ class ConversationViewModel(
     private fun Attachment.deleteIfAppOwned() {
         if (isFileAppOwned && file.parentFile?.deleteRecursively() == false) {
             log.w("Failed to delete composer attachment ${file.absolutePath}")
+        }
+    }
+
+    override fun attachVoiceRecording(recording: Attachment.Voice): Boolean {
+        val key = draftKey ?: return false
+        if (roomPermissions.value?.canSendMessages == false) return false
+        val draft = DraftRepo.lookupDraft(key)?.snapshot() ?: return false
+        if (!draft.canAddAttachment()) return false
+        return DraftRepo.update(key) { current ->
+            if (current == draft.auxState) {
+                current.copy(type = DraftType.ATTACHMENT, attachment = recording)
+            } else {
+                current
+            }
+        }
+    }
+
+    override fun updateVoiceTrim(recording: Attachment.Voice, trim: VoiceTrim?) {
+        val key = draftKey ?: return
+        DraftRepo.update(key) { draft ->
+            val attachment = draft.attachment as? Attachment.Voice
+            if (attachment?.file == recording.file && attachment.trim != trim) {
+                draft.copy(attachment = attachment.copy(trim = trim))
+            } else {
+                draft
+            }
         }
     }
 

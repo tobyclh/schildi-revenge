@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CrueltyFree
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NoEncryption
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -101,6 +102,7 @@ import shire.res.generated.resources.action_add_attachment
 import shire.res.generated.resources.action_attachment_gallery
 import shire.res.generated.resources.action_attachment_record_video
 import shire.res.generated.resources.action_attachment_send_file
+import shire.res.generated.resources.action_attachment_voice_message
 import shire.res.generated.resources.action_attachment_take_picture
 import shire.res.generated.resources.action_clear_reply
 import shire.res.generated.resources.action_send
@@ -143,12 +145,25 @@ fun ComposerRow(
     val suggestionsState = viewModel.composerSuggestions.collectAsState().value
     val composerInfo = viewModel.composerRoomInfo.collectAsState().value
     val isSendInProgress = viewModel.isSendInProgress.collectAsState().value
+    val voice = rememberVoiceRecorder(viewModel)
+    val voiceDraft = draftState.attachment as? Attachment.Voice
+    val recording = voice.request != null
+    val startRecording = rememberVoiceRecordingAction(voice)
     Column(modifier) {
-        ComposerSuggestions(
-            suggestionsState,
-            viewModel::onConfirmSuggestion,
-            modifier = Modifier.heightIn(max = 200.dp),
-        )
+        voice.error?.let {
+            Text(
+                stringResource(it),
+                modifier = Modifier.padding(horizontal = Dimens.windowPadding),
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        if (!recording && voiceDraft == null) {
+            ComposerSuggestions(
+                suggestionsState,
+                viewModel::onConfirmSuggestion,
+                modifier = Modifier.heightIn(max = 200.dp),
+            )
+        }
         draftState.inReplyTo?.let { inReplyTo ->
             Row(Modifier.padding(horizontal = Dimens.windowPadding), verticalAlignment = Alignment.CenterVertically) {
                 ReplyContent(
@@ -162,7 +177,7 @@ fun ComposerRow(
                 }
             }
         }
-        draftState.attachment?.let { attachment ->
+        draftState.attachment?.takeUnless { it is Attachment.Voice }?.let { attachment ->
             ComposerAttachment(attachment, viewModel::clearAttachment)
         }
         val bodyValidationError = remember(draftState.rawBody) { draftState.bodyValidationError() }
@@ -177,153 +192,169 @@ fun ComposerRow(
             verticalAlignment = Alignment.Bottom,
         ) {
             val actionContext = currentActionContext()
-            AnimatedVisibility(
-                draftState.canAddAttachment(),
-                enter = fadeIn(Dimens.tweenMedium()) + expandHorizontally(Dimens.tweenMedium()),
-                exit = fadeOut(Dimens.tweenMedium()) + shrinkHorizontally(Dimens.tweenMedium()),
-            ) {
-                AddAttachmentButton(enabled = !isSendInProgress && draftState.canAddAttachment()) { source ->
-                    viewModel.launchAttachmentPicker(actionContext, source)
-                }
-            }
-            val formatSetting = ScPrefs.PREFERRED_MESSAGE_FORMAT.value().toComposerFormatOrDefault()
-            val format = draftState.formatOverride ?: formatSetting
-            val markdownFeatures = viewModel.roomMarkdownFeatures.collectAsState().value
-            if (ScPrefs.FORMATTED_COMPOSER_PREVIEW.value() && format != ComposerFormat.PLAIN) {
-                val content = formattedMessagePreview(draftState, format, markdownFeatures)
-                TextLikeMessageContent(
-                    content,
-                    rememberMatrixFormatInteractionState(content),
-                    Modifier
-                        .fillMaxWidth(fraction = 0.4f)
-                        .padding(horizontal = Dimens.horizontalItemPadding)
-                        .border(1.dp, MaterialTheme.scExposures.accentColor, Dimens.Conversation.messageBubbleShape)
-                        .padding(Dimens.Conversation.messageBubbleInnerPadding),
-                )
-            }
-            var isFocused by remember { mutableStateOf(false) }
-            val maxLinesFocused = ScPrefs.COMPOSER_MAX_LINES.value()
-            val maxLinesUnfocused = ScPrefs.COMPOSER_MAX_LINES_UNFOCUSED.value()
-
-            val textColor = MaterialTheme.colorScheme.onSurface
-            val baseTextStyle = LocalMessageStyle.current.textStyle
-            val textStyle = baseTextStyle.copy(
-                color = textColor,
-                fontFamily = if (format == ComposerFormat.HTML) FontFamily.Monospace else baseTextStyle.fontFamily,
-            )
-            val textFieldState = viewModel.textFieldState.collectAsState().value
-            val currentTextFieldState = rememberUpdatedState(textFieldState)
-            val isTextComposing = remember { { currentTextFieldState.value.hasImeComposition() } }
-            MatrixMarkdownTextField(
-                state = textFieldState,
-                features = if (format == ComposerFormat.MARKDOWN) markdownFeatures else emptySet(),
-                readOnly = isSendInProgress,
-                modifier = Modifier
-                    .weight(1f)
-                    .background(MaterialTheme.colorScheme.surface, Dimens.Conversation.Composer.shape)
-                    .keyFocusable(
-                        role = FocusRole.MESSAGE_COMPOSER,
-                        actionProvider = actionProvider(isTextComposing = isTextComposing),
-                        shape = Dimens.Conversation.Composer.shape,
-                    ) {
-                        resolveFocusableBorderColor(
-                            keyboard = MaterialTheme.colorScheme.onSurface,
-                            none = if (isFocused) {
-                                MaterialTheme.colorScheme.outline
-                            } else {
-                                MaterialTheme.colorScheme.outlineVariant
-                            },
-                        )
-                    }
-                    .interceptHardwareComposerEnter()
-                    .onFocusChanged {
-                        isFocused = it.isFocused
-                    },
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Sentences,
-                ),
-                lineLimits = TextFieldLineLimits.MultiLine(
-                    maxHeightInLines = if (isFocused) {
-                        maxLinesFocused
-                    } else {
-                        min(maxLinesUnfocused, maxLinesFocused)
-                    }
-                ),
-                textStyle = textStyle,
-                preFormatStyle = MessageFormatDefaults.composerParseStyle,
-                formatter = matrixBodyFormatter(forComposer = true),
-                drawStyle = matrixBodyDrawStyle(forComposer = true),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
-                placeholder = { ComposerPlaceholder(draftState, composerInfo, formatSetting, baseTextStyle) },
-                inlineContent = { result ->
-                    result.toInlineContent(textStyle, textColor)
-                },
-            ) { content ->
-                Column(
-                    modifier = Modifier
-                        .heightIn(min = Dimens.Conversation.Composer.minHeight)
-                        .padding(Dimens.Conversation.Composer.innerPadding),
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    val cachedType = remember { mutableStateOf(draftState.type) }
-                    AnimatedVisibility(
-                        draftState.type.needsComposerLabel(),
-                        enter = expandVertically(Dimens.tween()) + fadeIn(Dimens.tween()),
-                        exit = shrinkVertically(Dimens.tween()) + fadeOut(Dimens.tween()),
-                    ) {
-                        val effectiveType = draftState.type.takeIf { it.needsComposerLabel() } ?: cachedType.value
-                        SideEffect(effectiveType) {
-                            cachedType.value = effectiveType
-                        }
-                        ComposerHint(effectiveType, draftState.customEventType, draftState.stateKey)
-                    }
-                    content()
-                }
-
-            }
-            AnimatedVisibility(
-                draftState.type == DraftType.STICKER ||
-                        draftState.type == DraftType.TEXT && composerInfo?.canSendStickers == true &&
-                                (draftState.isEmpty() || draftState.isValidSticker),
-                enter = fadeIn(Dimens.tweenMedium()) + expandHorizontally(Dimens.tweenMedium()),
-                exit = fadeOut(Dimens.tweenMedium()) + shrinkHorizontally(Dimens.tweenMedium()),
-            ) {
-                WithTooltip(stringResource(Res.string.hint_composer_sticker)) {
-                    ScIconButton(
-                        onClick = { viewModel.toggleStickerMode() },
-                        enabled = !isSendInProgress,
-                        minWidth = Dimens.Conversation.Composer.buttonWidth,
-                        minHeight = Dimens.Conversation.Composer.buttonHeight,
-                    ) {
-                        val color = animateColorAsState(
-                            if (draftState.type == DraftType.STICKER)
-                                MaterialTheme.scExposures.accentColor
-                            else
-                                MaterialTheme.colorScheme.onSurface,
-                        ).value
-                        Icon(
-                            Icons.Default.CrueltyFree,
-                            stringResource(Res.string.hint_composer_sticker),
-                            tint = color,
-                        )
-                    }
-                }
-            }
-            AnimatedContent(isSendInProgress) { sending ->
-                if (sending) {
-                    Box(Modifier.minimumInteractiveComponentSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(32.dp),
-                            color = MaterialTheme.scExposures.accentColor,
-                        )
-                    }
-                } else if (draftState.type.needsClearButton() && draftState.isEmpty()) {
-                    ClearButton(onClick = viewModel::clearComposer)
-                } else {
-                    SendButton(
-                        enabled = draftState.canSend() && !isSendInProgress && bodyValidationError == null,
-                        onClick = { viewModel.sendMessage(actionContext) }
+            when {
+                recording -> VoiceRecordingControls(voice, Modifier.weight(1f))
+                voiceDraft != null -> {
+                    VoiceDraftControls(
+                        voiceDraft,
+                        isSendInProgress,
+                        onTrimChange = { viewModel.updateVoiceTrim(voiceDraft, it) },
+                        onDiscard = { viewModel.clearAttachment() },
+                        onSend = { viewModel.sendMessage(actionContext) },
                     )
+                }
+                else -> {
+                    AnimatedVisibility(
+                        draftState.canAddAttachment(),
+                        enter = fadeIn(Dimens.tweenMedium()) + expandHorizontally(Dimens.tweenMedium()),
+                        exit = fadeOut(Dimens.tweenMedium()) + shrinkHorizontally(Dimens.tweenMedium()),
+                    ) {
+                        AddAttachmentButton(
+                            enabled = !isSendInProgress && draftState.canAddAttachment(),
+                            onRecordVoice = startRecording,
+                            onSelectSource = { viewModel.launchAttachmentPicker(actionContext, it) },
+                        )
+                    }
+                    val formatSetting = ScPrefs.PREFERRED_MESSAGE_FORMAT.value().toComposerFormatOrDefault()
+                    val format = draftState.formatOverride ?: formatSetting
+                    val markdownFeatures = viewModel.roomMarkdownFeatures.collectAsState().value
+                    if (ScPrefs.FORMATTED_COMPOSER_PREVIEW.value() && format != ComposerFormat.PLAIN) {
+                        val content = formattedMessagePreview(draftState, format, markdownFeatures)
+                        TextLikeMessageContent(
+                            content,
+                            rememberMatrixFormatInteractionState(content),
+                            Modifier
+                                .fillMaxWidth(fraction = 0.4f)
+                                .padding(horizontal = Dimens.horizontalItemPadding)
+                                .border(1.dp, MaterialTheme.scExposures.accentColor, Dimens.Conversation.messageBubbleShape)
+                                .padding(Dimens.Conversation.messageBubbleInnerPadding),
+                        )
+                    }
+                    var isFocused by remember { mutableStateOf(false) }
+                    val maxLinesFocused = ScPrefs.COMPOSER_MAX_LINES.value()
+                    val maxLinesUnfocused = ScPrefs.COMPOSER_MAX_LINES_UNFOCUSED.value()
+
+                    val textColor = MaterialTheme.colorScheme.onSurface
+                    val baseTextStyle = LocalMessageStyle.current.textStyle
+                    val textStyle = baseTextStyle.copy(
+                        color = textColor,
+                        fontFamily = if (format == ComposerFormat.HTML) FontFamily.Monospace else baseTextStyle.fontFamily,
+                    )
+                    val textFieldState = viewModel.textFieldState.collectAsState().value
+                    val currentTextFieldState = rememberUpdatedState(textFieldState)
+                    val isTextComposing = remember { { currentTextFieldState.value.hasImeComposition() } }
+                    MatrixMarkdownTextField(
+                        state = textFieldState,
+                        features = if (format == ComposerFormat.MARKDOWN) markdownFeatures else emptySet(),
+                        readOnly = isSendInProgress,
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(MaterialTheme.colorScheme.surface, Dimens.Conversation.Composer.shape)
+                            .keyFocusable(
+                                role = FocusRole.MESSAGE_COMPOSER,
+                                actionProvider = actionProvider(isTextComposing = isTextComposing),
+                                shape = Dimens.Conversation.Composer.shape,
+                            ) {
+                                resolveFocusableBorderColor(
+                                    keyboard = MaterialTheme.colorScheme.onSurface,
+                                    none = if (isFocused) {
+                                        MaterialTheme.colorScheme.outline
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant
+                                    },
+                                )
+                            }
+                            .interceptHardwareComposerEnter()
+                            .onFocusChanged {
+                                isFocused = it.isFocused
+                            },
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                        ),
+                        lineLimits = TextFieldLineLimits.MultiLine(
+                            maxHeightInLines = if (isFocused) {
+                                maxLinesFocused
+                            } else {
+                                min(maxLinesUnfocused, maxLinesFocused)
+                            }
+                        ),
+                        textStyle = textStyle,
+                        preFormatStyle = MessageFormatDefaults.composerParseStyle,
+                        formatter = matrixBodyFormatter(forComposer = true),
+                        drawStyle = matrixBodyDrawStyle(forComposer = true),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+                        placeholder = { ComposerPlaceholder(draftState, composerInfo, formatSetting, baseTextStyle) },
+                        inlineContent = { result ->
+                            result.toInlineContent(textStyle, textColor)
+                        },
+                    ) { content ->
+                        Column(
+                            modifier = Modifier
+                                .heightIn(min = Dimens.Conversation.Composer.minHeight)
+                                .padding(Dimens.Conversation.Composer.innerPadding),
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            val cachedType = remember { mutableStateOf(draftState.type) }
+                            AnimatedVisibility(
+                                draftState.type.needsComposerLabel(),
+                                enter = expandVertically(Dimens.tween()) + fadeIn(Dimens.tween()),
+                                exit = shrinkVertically(Dimens.tween()) + fadeOut(Dimens.tween()),
+                            ) {
+                                val effectiveType = draftState.type.takeIf { it.needsComposerLabel() } ?: cachedType.value
+                                SideEffect(effectiveType) {
+                                    cachedType.value = effectiveType
+                                }
+                                ComposerHint(effectiveType, draftState.customEventType, draftState.stateKey)
+                            }
+                            content()
+                        }
+
+                    }
+                    AnimatedVisibility(
+                        draftState.type == DraftType.STICKER ||
+                                draftState.type == DraftType.TEXT && composerInfo?.canSendStickers == true &&
+                                        (draftState.isEmpty() || draftState.isValidSticker),
+                        enter = fadeIn(Dimens.tweenMedium()) + expandHorizontally(Dimens.tweenMedium()),
+                        exit = fadeOut(Dimens.tweenMedium()) + shrinkHorizontally(Dimens.tweenMedium()),
+                    ) {
+                        WithTooltip(stringResource(Res.string.hint_composer_sticker)) {
+                            ScIconButton(
+                                onClick = { viewModel.toggleStickerMode() },
+                                enabled = !isSendInProgress,
+                                minWidth = Dimens.Conversation.Composer.buttonWidth,
+                                minHeight = Dimens.Conversation.Composer.buttonHeight,
+                            ) {
+                                val color = animateColorAsState(
+                                    if (draftState.type == DraftType.STICKER)
+                                        MaterialTheme.scExposures.accentColor
+                                    else
+                                        MaterialTheme.colorScheme.onSurface,
+                                ).value
+                                Icon(
+                                    Icons.Default.CrueltyFree,
+                                    stringResource(Res.string.hint_composer_sticker),
+                                    tint = color,
+                                )
+                            }
+                        }
+                    }
+                    AnimatedContent(isSendInProgress) { sending ->
+                        if (sending) {
+                            Box(Modifier.minimumInteractiveComponentSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(32.dp),
+                                    color = MaterialTheme.scExposures.accentColor,
+                                )
+                            }
+                        } else if (draftState.type.needsClearButton() && draftState.isEmpty()) {
+                            ClearButton(onClick = viewModel::clearComposer)
+                        } else {
+                            SendButton(
+                                enabled = draftState.canSend() && !isSendInProgress && bodyValidationError == null,
+                                onClick = { viewModel.sendMessage(actionContext) }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -331,19 +362,17 @@ fun ComposerRow(
 }
 
 @Composable
-private fun AddAttachmentButton(enabled: Boolean, onSelectSource: (AttachmentSource) -> Unit) {
+private fun AddAttachmentButton(
+    enabled: Boolean,
+    onRecordVoice: () -> Unit,
+    onSelectSource: (AttachmentSource) -> Unit,
+) {
     var menuOpen by remember { mutableStateOf(false) }
     val label = stringResource(Res.string.action_add_attachment)
     Box {
         WithTooltip(label) {
             ScIconButton(
-                onClick = {
-                    if (FilePicker.supportsMediaSources) {
-                        menuOpen = true
-                    } else {
-                        onSelectSource(AttachmentSource.FILE)
-                    }
-                },
+                onClick = { menuOpen = true },
                 enabled = enabled,
                 minWidth = Dimens.Conversation.Composer.buttonWidth,
                 minHeight = Dimens.Conversation.Composer.buttonHeight,
@@ -354,13 +383,12 @@ private fun AddAttachmentButton(enabled: Boolean, onSelectSource: (AttachmentSou
                 Icon(Icons.Default.Add, label, tint = color)
             }
         }
-        if (FilePicker.supportsMediaSources) {
-            DropdownMenu(expanded = menuOpen && enabled, onDismissRequest = { menuOpen = false }) {
+        DropdownMenu(expanded = menuOpen && enabled, onDismissRequest = { menuOpen = false }) {
+            if (FilePicker.supportsMediaSources) {
                 val sources = listOf(
                     Triple(AttachmentSource.GALLERY, Res.string.action_attachment_gallery, Icons.Default.PhotoLibrary),
                     Triple(AttachmentSource.CAMERA_PHOTO, Res.string.action_attachment_take_picture, Icons.Default.PhotoCamera),
                     Triple(AttachmentSource.CAMERA_VIDEO, Res.string.action_attachment_record_video, Icons.Default.Videocam),
-                    Triple(AttachmentSource.FILE, Res.string.action_attachment_send_file, Icons.Default.AttachFile),
                 )
                 for ((source, sourceLabel, icon) in sources) {
                     DropdownMenuItem(
@@ -373,6 +401,22 @@ private fun AddAttachmentButton(enabled: Boolean, onSelectSource: (AttachmentSou
                     )
                 }
             }
+            DropdownMenuItem(
+                text = { Text(stringResource(Res.string.action_attachment_voice_message)) },
+                leadingIcon = { Icon(Icons.Default.Mic, contentDescription = null) },
+                onClick = {
+                    menuOpen = false
+                    onRecordVoice()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(Res.string.action_attachment_send_file)) },
+                leadingIcon = { Icon(Icons.Default.AttachFile, contentDescription = null) },
+                onClick = {
+                    menuOpen = false
+                    onSelectSource(AttachmentSource.FILE)
+                },
+            )
         }
     }
 }
@@ -517,7 +561,7 @@ private fun ComposerPlaceholder(
         DraftType.TEXT -> stringResource(Res.string.hint_composer_text)
         DraftType.EDIT_CAPTION,
         DraftType.ATTACHMENT -> when (draftState.attachment) {
-            is Attachment.Audio -> stringResource(Res.string.hint_composer_audio_caption)
+            is Attachment.Audio, is Attachment.Voice -> stringResource(Res.string.hint_composer_audio_caption)
             is Attachment.Generic -> stringResource(Res.string.hint_composer_file_caption)
             is Attachment.Image -> stringResource(Res.string.hint_composer_image_caption)
             is Attachment.Video -> stringResource(Res.string.hint_composer_video_caption)

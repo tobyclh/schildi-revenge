@@ -127,6 +127,8 @@ interface ComposerViewModel {
     fun onComposerUpdate(auxState: DraftAuxState)
     fun toggleStickerMode()
     fun sendMessage(context: ActionContext): ActionResult
+    fun attachVoiceRecording(recording: Attachment.Voice): Boolean
+    fun updateVoiceTrim(recording: Attachment.Voice, trim: VoiceTrim?)
     fun attachFile(context: ActionContext, path: String): Boolean
     fun launchAttachmentPicker(context: ActionContext, source: AttachmentSource = AttachmentSource.FILE): ActionResult
     fun clearAttachment(): ActionResult

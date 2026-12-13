@@ -23,6 +23,7 @@ import chat.schildi.revenge.model.Attachment
 import org.jetbrains.compose.resources.stringResource
 import shire.res.generated.resources.Res
 import shire.res.generated.resources.action_clear_attachment
+import shire.res.generated.resources.message_placeholder_voice_message
 
 @Composable
 fun ComposerAttachment(
@@ -79,6 +80,13 @@ fun ComposerAttachmentContent(
                     maxHeight = Dimens.Conversation.imageRepliedToMaxHeight,
                 )
             }
+
+            is Attachment.Voice -> FileMessageContent(
+                type = FileMessageRenderType.VOICE,
+                filename = stringResource(Res.string.message_placeholder_voice_message),
+                messageMetadata = null,
+                interactionState = null,
+            )
 
             is Attachment.Audio -> {
                 FileMessageContent(

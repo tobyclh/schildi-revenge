@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +34,10 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import chat.schildi.revenge.Dimens
 import chat.schildi.revenge.DurationFormat
+import chat.schildi.revenge.UiState
+import chat.schildi.revenge.compose.components.LocalSessionId
+import chat.schildi.revenge.compose.media.VoicePlaybackButton
+import chat.schildi.revenge.compose.media.playVoiceFile
 import chat.schildi.revenge.compose.components.drawWaveform
 import chat.schildi.revenge.compose.components.thenIf
 import chat.schildi.revenge.model.conversation.MessageMetadata
@@ -43,6 +48,7 @@ import com.beeper.android.messageformat.rememberMatrixFormatInteractionState
 import io.element.android.libraries.matrix.api.media.AudioDetails
 import io.element.android.libraries.matrix.api.media.AudioInfo
 import io.element.android.libraries.matrix.api.media.MediaSource
+import io.element.android.libraries.matrix.api.media.toFile
 import io.element.android.libraries.matrix.api.timeline.item.EventThreadInfo
 import io.element.android.libraries.matrix.api.timeline.item.event.AudioMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.InReplyTo
@@ -132,8 +138,8 @@ fun AudioLikeMessage(
         contentTextLayoutResult = captionLayoutResult.value,
         verticalArrangement = Arrangement.spacedBy(Dimens.Conversation.captionPadding),
         nonTextWidth = if (messageMetadata?.preFormattedContent == null) {
-            Dimens.Conversation.fileIconSize + Dimens.horizontalItemPadding +
-                    if (info?.duration != null) {
+            (if (type == FileMessageRenderType.VOICE) 48.dp else Dimens.Conversation.fileIconSize) +
+                    Dimens.horizontalItemPadding + if (info?.duration != null) {
                         durationWidth.value + Dimens.horizontalItemPadding
                     } else {
                         0.dp
@@ -175,14 +181,23 @@ fun ColumnScope.AudioLikeMessageContent(
 ) {
     val waveform = details?.waveform
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Dimens.horizontalArrangement) {
-        Icon(
-            type.icon,
-            null,
-            modifier = Modifier
-                .size(Dimens.Conversation.fileIconSize)
-                .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
-                .padding(Dimens.Conversation.messageBubbleInnerPadding)
-        )
+        if (type == FileMessageRenderType.VOICE) {
+            val sessionId = LocalSessionId.current
+            val client = UiState.matrixClients.collectAsState().value[sessionId]
+            VoicePlaybackButton(sessionId to source, enabled = client != null) {
+                checkNotNull(client).matrixMediaLoader.downloadMediaFile(source, info?.mimetype, null)
+                    .getOrThrow().use { playVoiceFile(it.toFile()) }
+            }
+        } else {
+            Icon(
+                type.icon,
+                null,
+                modifier = Modifier
+                    .size(Dimens.Conversation.fileIconSize)
+                    .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
+                    .padding(Dimens.Conversation.messageBubbleInnerPadding)
+            )
+        }
         var canvasSize by remember { mutableStateOf(DpSize(0.dp, 0.dp)) }
         var canvasSizePx by remember { mutableStateOf(Size(0f, 0f)) }
         if (!waveform.isNullOrEmpty()) {
@@ -212,12 +227,11 @@ fun ColumnScope.AudioLikeMessageContent(
                 )
             }
         } else {
-            val renderedFilename = filename.takeIf(String::isNotBlank)
-                ?: if (type == FileMessageRenderType.VOICE) {
-                    stringResource(Res.string.message_placeholder_voice_message)
-                } else {
-                    stringResource(Res.string.message_placeholder_audio_message)
-                }
+            val renderedFilename = if (type == FileMessageRenderType.VOICE) {
+                stringResource(Res.string.message_placeholder_voice_message)
+            } else {
+                filename.ifBlank { stringResource(Res.string.message_placeholder_audio_message) }
+            }
             val textContent = MatrixBodyParseResult(renderedFilename)
             TextLikeMessageContent(
                 textContent,
