@@ -110,6 +110,7 @@ fun EventRow(
             roomPermissions,
             messageMetadata,
             currentThreadId,
+            viewModel.pins,
         ),
         header = reactionHeader,
     ) { openContextMenu ->

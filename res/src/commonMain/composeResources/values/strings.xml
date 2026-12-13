@@ -6,6 +6,14 @@
     <string name="thread">Thread</string>
     <string name="thread_in">Thread: %1$s</string>
     <string name="pinned_messages">Pinned messages</string>
+    <string name="action_pin_message">Pin message</string>
+    <string name="action_pin_thread">Pin thread</string>
+    <string name="action_unpin">Unpin</string>
+    <string name="pin_limit">This room already has %1$d pinned messages. Unpin a message first.</string>
+    <string name="pin_not_allowed">You don’t have permission to change pins in this room.</string>
+    <string name="pin_sync_timeout">Pin update not confirmed. Check your connection and try again.</string>
+    <string name="pin_unavailable">Pinned message unavailable</string>
+    <string name="pin_loading">Loading pinned message…</string>
     <string name="room_details_title">Room details</string>
     <string name="threads_title">Threads</string>
     <string name="room_members_title_loading">Loading room members</string>

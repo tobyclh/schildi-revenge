@@ -16,9 +16,9 @@ import chat.schildi.revenge.DateTimeFormat
 import chat.schildi.revenge.Destination
 import chat.schildi.revenge.Dimens
 import chat.schildi.revenge.actions.FocusRole
-import chat.schildi.revenge.actions.buildNavigationActionProvider
+import chat.schildi.revenge.actions.InteractionAction
 import chat.schildi.revenge.compose.components.AvatarImage
-import chat.schildi.revenge.compose.focus.keyFocusable
+import chat.schildi.revenge.compose.destination.conversation.WithPinMenu
 import chat.schildi.revenge.model.conversation.ConversationViewModel
 import chat.schildi.theme.LocalMessageStyle
 import chat.schildi.theme.scExposures
@@ -52,31 +52,38 @@ fun ColumnScope.ThreadRootInfoRow(
         threadId?.takeIf { total > 0 }?.let { viewModel.threadUnreadCount(it) } ?: flowOf(0L)
     }.collectAsState(0L)
     val alignment = if (messageIsOwn) Alignment.End else Alignment.Start
-    Row(
+    WithPinMenu(
+        viewModel.pins,
+        eventId,
+        primary = InteractionAction.Navigate {
+            Destination.Conversation(
+                sessionId = viewModel.sessionId,
+                roomId = viewModel.roomId,
+                timelineParams = threadId?.let { CreateTimelineParams.Threaded(it) },
+            )
+        },
+        role = FocusRole.NESTED_AUX_ITEM,
         modifier = modifier
             .padding(
                 top = Dimens.Conversation.threadInfoPaddingVertical,
-                start = if (messageIsOwn)
-                    LocalMessageStyle.current.otherSideMarginOutgoing
-                else
-                    LocalMessageStyle.current.avatarReservation,
-                end = if (messageIsOwn)
-                    0.dp
-                else
-                    LocalMessageStyle.current.otherSideMargin,
+                start = if (messageIsOwn) LocalMessageStyle.current.otherSideMarginOutgoing else LocalMessageStyle.current.avatarReservation,
+                end = if (messageIsOwn) 0.dp else LocalMessageStyle.current.otherSideMargin,
             )
-            .align(alignment)
-            .keyFocusable(
-                role = FocusRole.NESTED_AUX_ITEM,
-                actionProvider = buildNavigationActionProvider {
-                    Destination.Conversation(
-                        sessionId = viewModel.sessionId,
-                        roomId = viewModel.roomId,
-                        timelineParams = threadId?.let { CreateTimelineParams.Threaded(it) },
-                    )
-                },
-            )
-            .padding(horizontal = Dimens.Conversation.threadInfoPaddingHorizontal),
+            .align(alignment),
+    ) { clickable ->
+        ThreadSummaryRow(threadInfo, unreadCount, total, clickable)
+    }
+}
+
+@Composable
+private fun ThreadSummaryRow(
+    threadInfo: EventThreadInfo.ThreadRoot,
+    unreadCount: Long,
+    total: Long,
+    modifier: Modifier,
+) {
+    Row(
+        modifier = modifier.padding(horizontal = Dimens.Conversation.threadInfoPaddingHorizontal),
         horizontalArrangement = Dimens.horizontalArrangementSmall,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -101,7 +108,6 @@ fun ColumnScope.ThreadRootInfoRow(
                     size = Dimens.Conversation.receiptSize,
                     contentDescription = latestEvent.senderProfile.getDisambiguatedDisplayName(latestEvent.senderId),
                     displayName = latestEvent.senderProfile.getDisplayName() ?: "",
-                    modifier = modifier,
                 )
             }
             Text(

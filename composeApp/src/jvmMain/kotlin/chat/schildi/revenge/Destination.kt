@@ -101,6 +101,9 @@ sealed interface Destination {
     }
 
     @Serializable
+    data class ThreadJump(val replyId: EventId?, val requestId: String)
+
+    @Serializable
     data class Conversation(
         override val sessionId: SessionId,
         override val roomId: RoomId,
@@ -112,7 +115,10 @@ sealed interface Destination {
         val allowRoomTypeBasedReNavigation: Boolean = false,
         val preferOpenAtUnread: Boolean? = null,
         val openAtUnreadThread: Boolean = false,
+        val threadJump: ThreadJump? = null,
     ) : WithRoom {
+        override fun key() = copy(threadJump = null).toString()
+
         val preferDetailsPane = when (timelineParams) {
             null,
             is CreateTimelineParams.Focused -> false
@@ -139,7 +145,7 @@ sealed interface Destination {
 
         fun parentConversation(): Conversation? =
             if (timelineParams is CreateTimelineParams.Threaded) {
-                copy(timelineParams = null, preferOpenAtUnread = false)
+                copy(timelineParams = null, preferOpenAtUnread = false, threadJump = null)
             } else {
                 null
             }

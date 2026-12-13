@@ -179,6 +179,7 @@ import kotlinx.collections.immutable.toPersistentHashMap
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -195,6 +196,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.getAndUpdate
@@ -205,7 +207,10 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.contentOrNull
@@ -271,6 +276,7 @@ sealed interface EventJumpTarget {
     data class Event(
         val eventId: EventId,
         val highlight: Boolean = true,
+        val fromPin: Boolean = false,
         override val renavigationCount: Int = 0,
     ) : EventJumpTarget {
         override fun withRenavigationCount(count: Int) = if (renavigationCount == count) this else copy(renavigationCount = count)
@@ -306,6 +312,7 @@ data class ConversationPermissions(
     val canRedactOwn: Boolean,
     val canRedactOther: Boolean,
     val canPingRoom: Boolean,
+    val canPin: Boolean,
     // TODO more
 )
 
@@ -507,9 +514,38 @@ class ConversationViewModel(
                 canRedactOwn = it.canOwnUserRedactOwn(),
                 canRedactOther = it.canOwnUserRedactOther(),
                 canPingRoom = it.canOwnUserTriggerRoomNotification(),
+                canPin = it.canOwnUserPinUnpin(),
             )
         } ?: flowOf(null)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val pins = RoomPins(joinedRoom, roomPermissions.map { it?.canPin == true }, viewModelScope)
+
+    val pinnedEvents = combine(
+        joinedRoom,
+        timelineFilterSettings,
+        pins.state.map { it.ids.isNotEmpty() }.distinctUntilChanged(),
+    ) { room, settings, hasPins ->
+        if (hasPins && room != null) room to settings else null
+    }.flatMapLatest { source ->
+        if (source == null) return@flatMapLatest flowOf(emptyMap())
+        flow<Map<EventId, EventTimelineItem>> {
+            val (room, settings) = source
+            val timeline = room.createTimeline(CreateTimelineParams.PinnedOnly, settings).getOrElse {
+                if (it is CancellationException) throw it
+                log.e("Failed to load pinned messages", it)
+                emit(emptyMap())
+                return@flow
+            }
+            timeline.use {
+                it.timelineItems.collect { items ->
+                    emit(items.filterIsInstance<MatrixTimelineItem.Event>().mapNotNull { item ->
+                        item.eventId?.let { id -> id to item.event }
+                    }.toMap())
+                }
+            }
+        }
+    }.flowOn(Dispatchers.IO)
 
     private val composerSettings = scPreferencesStore.combinedSettingFlow { lookup ->
         ComposerSettings.from(lookup)
@@ -680,11 +716,9 @@ class ConversationViewModel(
     // Thread ID is either decided on room open, or on focused event's thread if not shown in main timeline
     val threadId = activeTimelineState.map {
         val mode = it?.preferredTimeline?.mode
-        if (mode == null) {
-            (timelineParams as? CreateTimelineParams.Threaded)?.threadRootEventId
-        } else {
-            (mode as? Timeline.Mode.Thread)?.threadRootId
-        }
+        (timelineParams as? CreateTimelineParams.Threaded)?.threadRootEventId
+            ?: (mode as? Timeline.Mode.Thread)?.threadRootId
+            ?: (mode as? Timeline.Mode.FocusedOnEvent)?.threadRootId
     }.stateIn(
         viewModelScope,
         SharingStarted.Eagerly,
@@ -746,7 +780,7 @@ class ConversationViewModel(
         val timeline = timelineState.preferredTimeline
         val cached = cachedFullyRead.value
         val eventId = when {
-            timeline.mode !is Timeline.Mode.Thread ->
+            timeline.mode !is Timeline.Mode.Thread && (timeline.mode as? Timeline.Mode.FocusedOnEvent)?.threadRootId == null ->
                 timeline.fullyReadEventId()?.let(::EventId) ?: return null
             cached != null -> cached.readMarker
             else -> timeline.latestUserReceiptEventId(sessionId.value)?.let(::EventId)
@@ -2344,9 +2378,38 @@ class ConversationViewModel(
         }
     }
 
+    private val pinJumpLock = Mutex()
+    private var lastPinJump: Pair<String, Deferred<Boolean>>? = null
+
+    suspend fun jumpToPin(eventId: EventId?, requestId: String): Boolean {
+        lastPinJump?.takeIf { it.first == requestId }?.let { return it.second.await() }
+        val pending = viewModelScope.async {
+            pinJumpLock.withLock {
+                val controller = withTimeoutOrNull(15_000) { timelineController.filterNotNull().first() }
+                    ?: return@withLock false
+                searchQuery.value = null
+                if (eventId == null) {
+                    controller.focusOnLive()
+                    _targetEvent.update { EventJumpTarget.Index(0).navigateFrom(it) }
+                } else {
+                    if (focusOnEvent(eventId, controller, fromPin = true).isFailure) return@withLock false
+                    withTimeoutOrNull(15_000) {
+                        timelineItems.first { items ->
+                            items?.any { (it.item as? MatrixTimelineItem.Event)?.eventId == eventId } == true
+                        }
+                    } ?: return@withLock false
+                }
+                true
+            }
+        }
+        lastPinJump = requestId to pending
+        return pending.await()
+    }
+
     suspend fun focusOnEvent(
         eventId: EventId,
         controller: ScTimelineController? = timelineController.value,
+        fromPin: Boolean = false,
     ): Result<EventFocusResult> {
         controller ?: run {
             log.e("No timeline controller to execute action")
@@ -2358,7 +2421,7 @@ class ConversationViewModel(
                 log.d { "Skip rebuilding timeline, focus item is already in current timeline" }
                 _hasSeenUnreadLine.value = false
                 _targetEvent.update {
-                    EventJumpTarget.Event(eventId).navigateFrom(it)
+                    EventJumpTarget.Event(eventId, fromPin = fromPin).navigateFrom(it)
                 }
                 return Result.success(EventFocusResult.FocusedOnLive) // TODO the other variant would be threaded??
             }
@@ -2372,7 +2435,7 @@ class ConversationViewModel(
             .onSuccess {
                 _hasSeenUnreadLine.value = false
                 _targetEvent.update {
-                    EventJumpTarget.Event(eventId).navigateFrom(it)
+                    EventJumpTarget.Event(eventId, fromPin = fromPin).navigateFrom(it)
                 }
             }
     }
@@ -2384,7 +2447,7 @@ class ConversationViewModel(
             var result: ActionResult? = null
             timeline.invokeOnCurrentTimeline {
                 platformAutoDismissNotification(sessionId, roomId, listOf(eventId))
-                if (mode is Timeline.Mode.Thread) _cachedFullyRead.value = FullyReadEventState(eventId)
+                if (threadId.value != null) _cachedFullyRead.value = FullyReadEventState(eventId)
                 result = forceSendReadReceipt(eventId, receiptType)
                     .onFailure {
                         log.e("Failed to send read receipt $receiptType", it)
@@ -2392,23 +2455,6 @@ class ConversationViewModel(
                     .toActionResult()
             }
             result ?: ActionResult.Failure("Failed to send $receiptType")
-        }
-    }
-
-    private fun ActionContext.markEventAsPinned(eventId: EventId, pin: Boolean): ActionResult {
-        val timeline = timelineController.value ?: return ActionResult.Failure("Timeline not ready")
-        return launchActionAsync("MarkEventAsPinned/$eventId", viewModelScope, Dispatchers.IO) {
-            var result: ActionResult? = null
-            timeline.invokeOnCurrentTimeline {
-                result = if (pin) {
-                    pinEvent(eventId)
-                } else {
-                    unpinEvent(eventId)
-                }.onFailure {
-                    log.e("Failed to set pin status", it)
-                }.toActionResult()
-            }
-            result ?: ActionResult.Failure("Failed to set pin status")
         }
     }
 
@@ -2488,12 +2534,10 @@ class ConversationViewModel(
                     it
                 }
             }.let {
-                if (eventId == null) {
-                    it - setOf(Action.Event.Pin, Action.Event.Unpin)
-                } else if (roomInfo.value?.pinnedEventIds?.contains(eventId) == true) {
-                    it - Action.Event.Pin
-                } else {
-                    it - Action.Event.Unpin
+                when (pins.state.value.action(eventId, event.canPinContent)) {
+                    Action.Event.Pin -> it - Action.Event.Unpin
+                    Action.Event.Unpin -> it - Action.Event.Pin
+                    else -> it - setOf(Action.Event.Pin, Action.Event.Unpin)
                 }
             }.let {
                 val content = event.content
@@ -2955,13 +2999,12 @@ class ConversationViewModel(
                         }
                         ActionResult.Success()
                     }
-                    Action.Event.Pin -> {
+                    Action.Event.Pin, Action.Event.Unpin -> {
                         eventId ?: return@run ActionResult.Inapplicable
-                        markEventAsPinned(eventId, true)
-                    }
-                    Action.Event.Unpin -> {
-                        eventId ?: return@run ActionResult.Inapplicable
-                        markEventAsPinned(eventId, false)
+                        if (action != pins.state.value.action(eventId, event.canPinContent)) return@run ActionResult.Inapplicable
+                        context.launchActionAsync(action.name, viewModelScope, Dispatchers.IO) {
+                            pins.change(eventId, action == Action.Event.Pin)
+                        }
                     }
                     Action.Event.RevealMedia -> {
                         eventId ?: return@run ActionResult.Inapplicable

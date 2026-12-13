@@ -55,7 +55,7 @@ interface Timeline : AutoCloseable {
     @Immutable
     sealed interface Mode : Parcelable {
         data object Live : Mode
-        data class FocusedOnEvent(val eventId: EventId) : Mode
+        data class FocusedOnEvent(val eventId: EventId, val threadRootId: ThreadId? = null) : Mode
         data object PinnedEvents : Mode
         data object Media : Mode
         data class Thread(val threadRootId: ThreadId) : Mode

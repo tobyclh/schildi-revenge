@@ -33,6 +33,7 @@ import chat.schildi.revenge.compose.components.ContextMenuEntry
 import chat.schildi.revenge.compose.components.LocalSessionId
 import chat.schildi.revenge.compose.components.enterCommandModeContextMenuAction
 import chat.schildi.revenge.compose.components.keyboardShortcutFromIndex
+import chat.schildi.revenge.compose.destination.conversation.menuEntry
 import chat.schildi.resources.toStringHolder
 import chat.schildi.revenge.compose.components.ContextMenuSubmenuEntry
 import chat.schildi.revenge.compose.focus.rememberFocusId
@@ -40,6 +41,8 @@ import chat.schildi.revenge.config.keybindings.Action
 import chat.schildi.revenge.config.keybindings.DestinationEnum
 import chat.schildi.revenge.model.conversation.ConversationPermissions
 import chat.schildi.revenge.model.conversation.MessageMetadata
+import chat.schildi.revenge.model.conversation.RoomPins
+import chat.schildi.revenge.model.conversation.canPinContent
 import chat.schildi.revenge.preferences.value
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
@@ -81,12 +84,14 @@ fun EventTimelineItem.contextMenu(
     permissions: ConversationPermissions?,
     messageMetadata: MessageMetadata?,
     currentThreadId: ThreadId?,
+    pins: RoomPins,
 ): ImmutableList<ContextMenuEntry> {
     val messageContent = content as? MessageContent
     val pollContent = content as? PollContent
     val showDevTools = ScPrefs.DEV_QUICK_OPTIONS.value()
+    val pinEntry = pins.menuEntry(eventId, threadInfo() is EventThreadInfo.ThreadRoot, canPinContent)
     if (messageContent == null && pollContent == null && !showDevTools) {
-        return persistentListOf()
+        return listOfNotNull(pinEntry).toPersistentList()
     }
     val canRedact = if (isOwn) {
         permissions?.canRedactOwn ?: true
@@ -127,6 +132,7 @@ fun EventTimelineItem.contextMenu(
             actionArgs = persistentListOf(DestinationEnum.ConversationThread.destName, sessionId.value, roomId.value, threadRootId ?: ""),
             keyboardShortcut = Key.T,
         ).takeIf { threadRootId != null && threadRootId != currentThreadId?.value && messageContent != null },
+        pinEntry,
         ContextMenuActionEntry(
             Res.string.action_edit.toStringHolder(),
             rememberVectorPainter(Icons.Default.Edit),

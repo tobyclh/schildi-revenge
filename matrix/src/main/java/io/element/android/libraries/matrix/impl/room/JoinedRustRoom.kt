@@ -201,7 +201,9 @@ class JoinedRustRoom(
             is CreateTimelineParams.Focused -> TimelineFocus.Event(
                 eventId = createTimelineParams.focusedEventId.value,
                 numContextEvents = 50u,
-                threadMode = if (hideThreadedEvents) { // SC: not always automatic
+                threadMode = if (createTimelineParams.threadRootId != null) {
+                    TimelineEventFocusThreadMode.ForceThread
+                } else if (hideThreadedEvents) {
                     TimelineEventFocusThreadMode.Automatic(hideThreadedEvents = true)
                 } else {
                     TimelineEventFocusThreadMode.ForceMain(hideThreadedEvents = false)
@@ -278,7 +280,9 @@ class JoinedRustRoom(
                 )
             ).let { innerTimeline ->
                 val mode = when (createTimelineParams) {
-                    is CreateTimelineParams.Focused -> Timeline.Mode.FocusedOnEvent(createTimelineParams.focusedEventId)
+                    is CreateTimelineParams.Focused -> Timeline.Mode.FocusedOnEvent(
+                        createTimelineParams.focusedEventId, createTimelineParams.threadRootId
+                    )
                     is CreateTimelineParams.MediaOnly -> Timeline.Mode.Media
                     is CreateTimelineParams.MediaOnlyFocused -> Timeline.Mode.FocusedOnEvent(createTimelineParams.focusedEventId)
                     CreateTimelineParams.PinnedOnly -> Timeline.Mode.PinnedEvents

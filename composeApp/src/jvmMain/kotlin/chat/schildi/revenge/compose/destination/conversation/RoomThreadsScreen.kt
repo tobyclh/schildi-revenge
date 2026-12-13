@@ -44,7 +44,6 @@ import chat.schildi.revenge.actions.InteractionAction
 import chat.schildi.revenge.actions.LocalKeyboardActionProvider
 import chat.schildi.revenge.actions.LocalListActionProvider
 import chat.schildi.revenge.actions.LocalRoomContextSuggestionsProvider
-import chat.schildi.revenge.actions.actionProvider
 import chat.schildi.revenge.actions.hierarchicalKeyboardActionProvider
 import chat.schildi.revenge.actions.rememberListActions
 import chat.schildi.revenge.compose.components.AvatarImage
@@ -53,7 +52,6 @@ import chat.schildi.revenge.compose.components.SelectionContainerUnlessTouch
 import chat.schildi.revenge.compose.destination.conversation.userlist.ConversationDetailsTopNavigation
 import chat.schildi.revenge.compose.destination.conversation.virtual.PagingIndicator
 import chat.schildi.revenge.compose.focus.FocusContainer
-import chat.schildi.revenge.compose.focus.keyFocusable
 import chat.schildi.revenge.compose.search.LocalSearchProvider
 import chat.schildi.revenge.model.RoomThreadsViewModel
 import chat.schildi.revenge.plaintext.EventTextFormat
@@ -61,8 +59,6 @@ import chat.schildi.revenge.publishTitle
 import chat.schildi.revenge.viewModelKey
 import chat.schildi.resources.toStringHolder
 import chat.schildi.revenge.model.ScThreadListItem
-import io.element.android.libraries.matrix.api.core.RoomId
-import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.media.MediaSource
 import io.element.android.libraries.matrix.api.room.CreateTimelineParams
 import io.element.android.libraries.matrix.api.room.threads.ThreadListItem
@@ -129,11 +125,20 @@ fun RoomThreadsScreen(
                         threadsState.items,
                         key = { item -> item.item.threadId.value },
                     ) { item ->
-                        ThreadListItemRow(
-                            item = item,
-                            sessionId = destination.sessionId,
-                            roomId = destination.roomId,
-                        )
+                        WithPinMenu(
+                            viewModel.pins,
+                            item.item.rootEvent.eventId,
+                            primary = InteractionAction.Navigate {
+                                Destination.Conversation(
+                                    destination.sessionId,
+                                    destination.roomId,
+                                    CreateTimelineParams.Threaded(item.item.threadId),
+                                )
+                            },
+                            role = FocusRole.LIST_ITEM,
+                        ) { clickable ->
+                            ThreadListItemRow(item, clickable)
+                        }
                     }
                     val showPagingIndicator = when (paginationStatus) {
                         is ThreadListPaginationStatus.Idle -> paginationStatus.hasMoreToLoad
@@ -169,26 +174,12 @@ fun RoomThreadsScreen(
 @Composable
 private fun ThreadListItemRow(
     item: ScThreadListItem,
-    sessionId: SessionId,
-    roomId: RoomId,
     modifier: Modifier = Modifier,
 ) {
     val root = item.item.rootEvent
     val latest = item.item.latestEvent?.takeIf { it.eventId != root.eventId }
     Row(
         modifier
-            .keyFocusable(
-                FocusRole.LIST_ITEM,
-                actionProvider = actionProvider(
-                    primaryAction = InteractionAction.Navigate {
-                        Destination.Conversation(
-                            sessionId = sessionId,
-                            roomId = roomId,
-                            timelineParams = CreateTimelineParams.Threaded(item.item.threadId),
-                        )
-                    },
-                ),
-            )
             .padding(
                 horizontal = Dimens.windowPadding,
                 vertical = Dimens.listPadding,

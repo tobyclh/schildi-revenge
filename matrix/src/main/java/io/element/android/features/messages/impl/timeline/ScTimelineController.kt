@@ -239,25 +239,12 @@ class ScTimelineController(
         threadRootId: ThreadId?,
         scTimelineFilterSettings: ScTimelineFilterSettings,
     ): Result<EventFocusResult> {
-        return if (threadRootId != null) {
-            Result.success(EventFocusResult.IsInThread(threadRootId))
-        } else {
-            room.createTimeline(CreateTimelineParams.Focused(eventId), scTimelineFilterSettings)
-                .onFailure {
-                    if (it is CancellationException) {
-                        throw it
-                    }
-                }
-                .map { newDetachedTimeline ->
-                    detachedTimelineFlow.getAndUpdate { current ->
-                        if (current.isPresent) {
-                            current.get().close()
-                        }
-                        Optional.of(newDetachedTimeline)
-                    }
-                    EventFocusResult.FocusedOnLive
-                }
-        }
+        return room.createTimeline(CreateTimelineParams.Focused(eventId, threadRootId), scTimelineFilterSettings)
+            .onFailure { if (it is CancellationException) throw it }
+            .map { newDetachedTimeline ->
+                detachedTimelineFlow.getAndUpdate { Optional.of(newDetachedTimeline) }.getOrNull()?.close()
+                if (threadRootId != null) EventFocusResult.IsInThread(threadRootId) else EventFocusResult.FocusedOnLive
+            }
     }
 
     /**

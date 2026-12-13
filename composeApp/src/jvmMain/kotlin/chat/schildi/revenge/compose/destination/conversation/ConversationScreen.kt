@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import chat.schildi.lib.preferences.ScPrefs
+import chat.schildi.resources.toStringHolder
 import chat.schildi.revenge.Anim
 import chat.schildi.revenge.model.conversation.ConversationViewModel
 import chat.schildi.revenge.Destination
@@ -61,6 +62,7 @@ import chat.schildi.revenge.LocalMatrixBodyDrawStyle
 import chat.schildi.revenge.LocalMatrixBodyFormatter
 import chat.schildi.revenge.NavigationPreference
 import chat.schildi.revenge.UiState
+import chat.schildi.revenge.actions.AppMessage
 import chat.schildi.revenge.actions.FocusRole
 import chat.schildi.revenge.actions.LocalKeyboardActionHandler
 import chat.schildi.revenge.actions.LocalKeyboardActionProvider
@@ -105,6 +107,7 @@ import org.jetbrains.compose.resources.stringResource
 import shire.res.generated.resources.Res
 import shire.res.generated.resources.action_jump_to_bottom
 import shire.res.generated.resources.action_jump_to_unread
+import shire.res.generated.resources.pin_unavailable
 import kotlin.math.absoluteValue
 import kotlin.math.sign
 
@@ -168,6 +171,8 @@ fun ConversationScreen(
     )
 
     publishTitle(viewModel)
+
+    var lastThreadJump by rememberSaveable(conversationKey) { mutableStateOf<String?>(null) }
 
     val holderId = destinationState?.state?.collectAsState()?.value?.holderId
     DisposableEffect(keyHandler, holderId, viewModel) {
@@ -250,6 +255,14 @@ fun ConversationScreen(
         }
 
         val actionContext = currentActionContext()
+        LaunchedEffect(viewModel, destination.threadJump) {
+            val jump = destination.threadJump ?: return@LaunchedEffect
+            if (jump.requestId == lastThreadJump || destination.timelineParams !is CreateTimelineParams.Threaded) return@LaunchedEffect
+            if (!viewModel.jumpToPin(jump.replyId, jump.requestId)) {
+                keyHandler.publishMessage(AppMessage(Res.string.pin_unavailable.toStringHolder(), isError = true))
+            }
+            lastThreadJump = jump.requestId
+        }
         var isDragging by remember { mutableStateOf(false) }
         val dragAlpha = animateFloatAsState(if (isDragging) Dimens.Editable.IN_PROGRESS_ALPHA else 1f)
         val fileDragTarget = remember {
@@ -296,6 +309,13 @@ fun ConversationScreen(
         var scrolledToEvent by rememberSaveable(conversationKey) { mutableStateOf<String?>(null) }
         val targetEvent = viewModel.targetEvent.collectAsState().value
         val targetKey = targetEvent?.toString()
+        var pinAnchor by remember(targetEvent) { mutableStateOf<Int?>(null) }
+        LaunchedEffect(targetEvent, listState) {
+            if (targetEvent is EventJumpTarget.Event && targetEvent.fromPin) {
+                snapshotFlow { listState.isScrollInProgress }.first { it }
+                pinAnchor = null
+            }
+        }
         var allowPaginateAfterInitialLoad by remember(targetEvent) {
             Logger.withTag("ConversationScreen").w("Loading for $targetEvent ($scrolledToEvent)")
             mutableStateOf(
@@ -304,8 +324,8 @@ fun ConversationScreen(
                         (targetEvent as? EventJumpTarget.Index)?.index == 0
             )
         }
-        SideEffect(targetEvent, timelineItems) {
-            if (targetKey == scrolledToEvent || timelineItems.isEmpty()) {
+        SideEffect(targetEvent, timelineItems, forwardPaginationStatus) {
+            if ((targetKey == scrolledToEvent && pinAnchor == null) || timelineItems.isEmpty()) {
                 return@SideEffect
             }
             if (targetEvent == null) {
@@ -329,10 +349,11 @@ fun ConversationScreen(
             }
             if (index == null) {
                 Logger.withTag("ConversationScreen").w("Cannot find target event $targetEvent in ${timelineItems.size} items")
-            } else {
+            } else if (index != pinAnchor && (targetKey != scrolledToEvent || !listState.isScrollInProgress)) {
                 Logger.withTag("ConversationScreen").d("Targetting $index for $targetEvent")
-                val offset = density.run { contentHeight.roundToPx() } / 2
+                val offset = if (targetEvent is EventJumpTarget.Index) 0 else density.run { contentHeight.roundToPx() } / 2
                 listState.requestScrollToItem(index, scrollOffset = -offset)
+                if (targetEvent is EventJumpTarget.Event && targetEvent.fromPin) pinAnchor = index
                 scrolledToEvent = targetKey
             }
             allowPaginateAfterInitialLoad = true
@@ -428,6 +449,9 @@ fun ConversationScreen(
                     hasTimeline = true,
                     compact = this@BoxWithConstraints.maxWidth < Dimens.compactActionBarThreshold,
                 )
+                if (viewModel.modeSupportsComposer && LocalThreadId.current == null) {
+                    PinnedMessageStrip(viewModel)
+                }
 
                 ConversationTopDebugHeader(viewModel, Modifier.fillMaxWidth())
 
@@ -460,7 +484,8 @@ fun ConversationScreen(
                     }
                     if (ScPrefs.AUTO_MARK_AS_READ_TRIGGER.value() != ScPrefs.AutoMarkAsReadTrigger.NEVER.name &&
                         shouldTrackLatestRead &&
-                        allowPaginateAfterInitialLoad
+                        allowPaginateAfterInitialLoad &&
+                        destination.threadJump?.requestId == lastThreadJump
                     ) {
                         LaunchedEffect(listState, renderedItems) {
                             snapshotFlow {

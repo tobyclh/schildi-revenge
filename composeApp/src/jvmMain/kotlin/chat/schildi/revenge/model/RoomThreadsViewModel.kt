@@ -14,11 +14,13 @@ import chat.schildi.resources.ComposableStringHolder
 import chat.schildi.resources.toStringHolder
 import chat.schildi.revenge.MessageFormatDefaults
 import chat.schildi.revenge.model.conversation.MessageMetadata
+import chat.schildi.revenge.model.conversation.RoomPins
 import chat.schildi.revenge.model.conversation.matchesSearch
 import chat.schildi.revenge.model.conversation.messageMetadata
 import co.touchlab.kermit.Logger
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
+import io.element.android.libraries.matrix.api.room.powerlevels.permissionsFlow
 import io.element.android.libraries.matrix.api.room.threads.ThreadListItem
 import io.element.android.libraries.matrix.api.room.threads.ThreadListPaginationStatus
 import io.element.android.libraries.matrix.api.room.threads.ThreadsListService
@@ -88,6 +90,10 @@ class RoomThreadsViewModel(
     private val roomInfo = joinedRoomFlow.flatMapLatest { room ->
         room?.roomInfoFlow ?: flowOf(null)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val pins = RoomPins(joinedRoomFlow, joinedRoomFlow.flatMapLatest { room ->
+        room?.permissionsFlow(false) { it.canOwnUserPinUnpin() } ?: flowOf(false)
+    }, viewModelScope)
 
     private val threadsItems = joinedRoomFlow.flatMapLatest { room ->
         room?.threadsListService?.subscribeToItemUpdates()?.map {

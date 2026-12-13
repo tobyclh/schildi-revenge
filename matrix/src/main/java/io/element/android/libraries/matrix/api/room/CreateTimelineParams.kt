@@ -15,7 +15,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 sealed interface CreateTimelineParams {
     @Serializable
-    data class Focused(val focusedEventId: EventId) : CreateTimelineParams
+    data class Focused(val focusedEventId: EventId, val threadRootId: ThreadId? = null) : CreateTimelineParams
     @Serializable
     data object MediaOnly : CreateTimelineParams
     @Serializable
