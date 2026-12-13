@@ -173,6 +173,7 @@ fun ComposerRow(
             )
         }
         Row(
+            modifier = Modifier.padding(bottom = Dimens.listPaddingSmall),
             verticalAlignment = Alignment.Bottom,
         ) {
             val actionContext = currentActionContext()
