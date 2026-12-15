@@ -67,6 +67,8 @@ import chat.schildi.revenge.MessageFormatDefaults
 import chat.schildi.revenge.actions.FocusRole
 import chat.schildi.revenge.actions.actionProvider
 import chat.schildi.revenge.actions.currentActionContext
+import chat.schildi.revenge.actions.ActionResult
+import chat.schildi.revenge.actions.platformReceiveComposerContent
 import chat.schildi.revenge.compose.components.ScIconButton
 import chat.schildi.revenge.compose.components.WithTooltip
 import chat.schildi.revenge.compose.destination.conversation.event.message.ReplyContent
@@ -75,9 +77,11 @@ import chat.schildi.revenge.compose.focus.keyFocusable
 import chat.schildi.revenge.model.Attachment
 import chat.schildi.lib.preferences.ComposerFormat
 import chat.schildi.lib.preferences.toComposerFormatOrDefault
+import chat.schildi.revenge.compose.components.thenIf
 import chat.schildi.revenge.compose.destination.conversation.event.message.MessageRenderContext
 import chat.schildi.revenge.compose.destination.conversation.event.message.toInlineContent
 import chat.schildi.revenge.compose.util.hasImeComposition
+import chat.schildi.revenge.compose.util.insertAtCursor
 import chat.schildi.revenge.matrixBodyDrawStyle
 import chat.schildi.revenge.matrixBodyFormatter
 import chat.schildi.revenge.model.ComposerRoomInfo
@@ -149,6 +153,7 @@ fun ComposerRow(
     val voiceDraft = draftState.attachment as? Attachment.Voice
     val recording = voice.request != null
     val startRecording = rememberVoiceRecordingAction(voice)
+    val isLoadingAttachment = viewModel.isLoadingAttachment.collectAsState().value
     Column(modifier) {
         voice.error?.let {
             Text(
@@ -177,9 +182,7 @@ fun ComposerRow(
                 }
             }
         }
-        draftState.attachment?.takeUnless { it is Attachment.Voice }?.let { attachment ->
-            ComposerAttachment(attachment, viewModel::clearAttachment)
-        }
+        ComposerAttachment(draftState.attachment?.takeUnless { it is Attachment.Voice }, isLoadingAttachment, viewModel::clearAttachment)
         val bodyValidationError = remember(draftState.rawBody) { draftState.bodyValidationError() }
         if (bodyValidationError != null) {
             Text(
@@ -210,7 +213,7 @@ fun ComposerRow(
                         exit = fadeOut(Dimens.tweenMedium()) + shrinkHorizontally(Dimens.tweenMedium()),
                     ) {
                         AddAttachmentButton(
-                            enabled = !isSendInProgress && draftState.canAddAttachment(),
+                            enabled = !isSendInProgress && !isLoadingAttachment && draftState.canAddAttachment(),
                             onRecordVoice = startRecording,
                             onSelectSource = { viewModel.launchAttachmentPicker(actionContext, it) },
                         )
@@ -246,6 +249,8 @@ fun ComposerRow(
                     MatrixMarkdownTextField(
                         state = textFieldState,
                         features = if (format == ComposerFormat.MARKDOWN) markdownFeatures else emptySet(),
+                        allowFormattedPaste = format == ComposerFormat.MARKDOWN,
+                        allowPasteRoomMentions = viewModel.canPingRoom.collectAsState().value,
                         readOnly = isSendInProgress,
                         modifier = Modifier
                             .weight(1f)
@@ -265,6 +270,14 @@ fun ComposerRow(
                                 )
                             }
                             .interceptHardwareComposerEnter()
+                            .thenIf(!isSendInProgress) {
+                                platformReceiveComposerContent(
+                                    onPasteHtml = if (format == ComposerFormat.HTML) textFieldState::insertAtCursor else null,
+                                    onAttachment = { read ->
+                                        !isLoadingAttachment && viewModel.pasteAttachment(actionContext, read) is ActionResult.Success
+                                    },
+                                )
+                            }
                             .onFocusChanged {
                                 isFocused = it.isFocused
                             },
@@ -287,29 +300,29 @@ fun ComposerRow(
                         inlineContent = { result ->
                             result.toInlineContent(textStyle, textColor)
                         },
-                    ) { content ->
-                        Column(
-                            modifier = Modifier
-                                .heightIn(min = Dimens.Conversation.Composer.minHeight)
-                                .padding(Dimens.Conversation.Composer.innerPadding),
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            val cachedType = remember { mutableStateOf(draftState.type) }
-                            AnimatedVisibility(
-                                draftState.type.needsComposerLabel(),
-                                enter = expandVertically(Dimens.tween()) + fadeIn(Dimens.tween()),
-                                exit = shrinkVertically(Dimens.tween()) + fadeOut(Dimens.tween()),
+                        decorator = { content ->
+                            Column(
+                                modifier = Modifier
+                                    .heightIn(min = Dimens.Conversation.Composer.minHeight)
+                                    .padding(Dimens.Conversation.Composer.innerPadding),
+                                verticalArrangement = Arrangement.Center,
                             ) {
-                                val effectiveType = draftState.type.takeIf { it.needsComposerLabel() } ?: cachedType.value
-                                SideEffect(effectiveType) {
-                                    cachedType.value = effectiveType
+                                val cachedType = remember { mutableStateOf(draftState.type) }
+                                AnimatedVisibility(
+                                    draftState.type.needsComposerLabel(),
+                                    enter = expandVertically(Dimens.tween()) + fadeIn(Dimens.tween()),
+                                    exit = shrinkVertically(Dimens.tween()) + fadeOut(Dimens.tween()),
+                                ) {
+                                    val effectiveType = draftState.type.takeIf { it.needsComposerLabel() } ?: cachedType.value
+                                    SideEffect(effectiveType) {
+                                        cachedType.value = effectiveType
+                                    }
+                                    ComposerHint(effectiveType, draftState.customEventType, draftState.stateKey)
                                 }
-                                ComposerHint(effectiveType, draftState.customEventType, draftState.stateKey)
+                                content()
                             }
-                            content()
-                        }
-
-                    }
+                        },
+                    )
                     AnimatedVisibility(
                         draftState.type == DraftType.STICKER ||
                                 draftState.type == DraftType.TEXT && composerInfo?.canSendStickers == true &&

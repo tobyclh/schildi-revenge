@@ -100,6 +100,8 @@ import shire.res.generated.resources.pref_minimal_mode_summary
 import shire.res.generated.resources.pref_minimal_mode_title
 import shire.res.generated.resources.pref_notification_action_primary_title
 import shire.res.generated.resources.pref_notification_action_secondary_title
+import shire.res.generated.resources.pref_notification_only_alert_once_summary
+import shire.res.generated.resources.pref_notification_only_alert_once_title
 import shire.res.generated.resources.pref_prefer_dual_pane_inbox_summary
 import shire.res.generated.resources.pref_prefer_dual_pane_inbox_title
 import shire.res.generated.resources.pref_preferred_message_format_summary
@@ -108,6 +110,8 @@ import shire.res.generated.resources.pref_render_scale
 import shire.res.generated.resources.pref_send_typing_notice_summary
 import shire.res.generated.resources.pref_send_typing_notice_title
 import shire.res.generated.resources.pref_show_message_authenticity_warnings_title
+import shire.res.generated.resources.pref_sender_name_colors_accent
+import shire.res.generated.resources.pref_sender_name_colors_title
 import shire.res.generated.resources.pref_show_dev_infos_summary
 import shire.res.generated.resources.pref_show_dev_infos_title
 import shire.res.generated.resources.pref_view_hidden_events_title
@@ -170,6 +174,8 @@ import shire.res.generated.resources.pref_pin_favorites_summary
 import shire.res.generated.resources.pref_pin_favorites_title
 import shire.res.generated.resources.pref_render_silent_unread_summary
 import shire.res.generated.resources.pref_render_silent_unread_title
+import shire.res.generated.resources.pref_send_jumps_to_bottom_summary
+import shire.res.generated.resources.pref_send_jumps_to_bottom_title
 import shire.res.generated.resources.pref_sort_with_silent_unread_summary
 import shire.res.generated.resources.pref_sort_with_silent_unread_title
 import shire.res.generated.resources.pseudo_space_accounts_summary
@@ -234,6 +240,8 @@ import shire.res.generated.resources.pref_url_previews_in_e2ee_rooms_summary
 import shire.res.generated.resources.pref_url_previews_in_e2ee_rooms_title
 import shire.res.generated.resources.pref_url_previews_require_explicit_links_summary
 import shire.res.generated.resources.pref_url_previews_require_explicit_links_title
+import shire.res.generated.resources.pref_sender_name_colors_power_level
+import shire.res.generated.resources.pref_sender_name_colors_user_id_hash
 import shire.res.generated.resources.pref_url_previews_summary
 import shire.res.generated.resources.pref_url_previews_title
 import shire.res.generated.resources.pref_view_hidden_events_summary
@@ -272,6 +280,7 @@ object ScPrefs {
     // Notifications
     val DESKTOP_NOTIFICATIONS = ScBoolPref("DESKTOP_NOTIFICATIONS", true, Res.string.pref_desktop_notifications_title, Res.string.pref_desktop_notifications_summary, supportedOnPlatform = scPrefPlatformSupport.desktopNotifications)
     val PUSH_NOTIFICATIONS = ScBoolPref("PUSH_NOTIFICATIONS", true, Res.string.pref_push_notifications_title, Res.string.pref_push_notifications_summary, supportedOnPlatform = scPrefPlatformSupport.pushNotifications)
+    val NOTIFICATION_ONLY_ALERT_ONCE = ScBoolPref("NOTIFICATION_ONLY_ALERT_ONCE", false, Res.string.pref_notification_only_alert_once_title, Res.string.pref_notification_only_alert_once_summary, supportedOnPlatform = scPrefPlatformSupport.androidOnly)
     enum class NotificationAction {
         NONE,
         MARK_READ,
@@ -472,6 +481,24 @@ object ScPrefs {
     val FLOATING_DATE = ScBoolPref("FLOATING_DATE", true, Res.string.pref_floating_date_title, Res.string.pref_floating_date_summary)
     val OPEN_AT_UNREAD = ScBoolPref("OPEN_AT_UNREAD", false, Res.string.pref_open_at_unread_title, Res.string.pref_open_at_unread_summary)
     val FORCE_OPEN_AT_UNREAD = ScBoolPref("FORCE_OPEN_AT_UNREAD", false, Res.string.pref_force_open_at_unread_title, Res.string.pref_force_open_at_unread_summary, dependencies = OPEN_AT_UNREAD.asDependencies())
+    val SEND_JUMPS_TO_BOTTOM = ScBoolPref("SEND_JUMPS_TO_BOTTOM", true, Res.string.pref_send_jumps_to_bottom_title, Res.string.pref_send_jumps_to_bottom_summary)
+
+    enum class SenderNameColorMode {
+        ACCENT,
+        USER_ID_HASH,
+        POWER_LEVEL,
+    }
+    val SENDER_NAME_COLORS = ScStringListPref(
+        "SENDER_NAME_COLORS",
+        SenderNameColorMode.ACCENT.name,
+        persistentListOf(
+            ScListPrefEntry(SenderNameColorMode.ACCENT.name, Res.string.pref_sender_name_colors_accent.toStringHolder()),
+            ScListPrefEntry(SenderNameColorMode.USER_ID_HASH.name, Res.string.pref_sender_name_colors_user_id_hash.toStringHolder()),
+            ScListPrefEntry(SenderNameColorMode.POWER_LEVEL.name, Res.string.pref_sender_name_colors_power_level.toStringHolder()),
+        ),
+        Res.string.pref_sender_name_colors_title,
+    )
+
 
     enum class MessageSwipeAction {
         NONE,
@@ -627,6 +654,7 @@ object ScPrefs {
             DESKTOP_NOTIFICATIONS,
             PUSH_NOTIFICATIONS,
             FORCE_FCM_DISTRIBUTOR,
+            NOTIFICATION_ONLY_ALERT_ONCE,
             PUSH_HISTORY,
             ScPrefCategory("NOTIFICATION_ACTIONS", Res.string.pref_category_notification_actions, null, listOf(
                 NOTIFICATION_ACTION_PRIMARY,
@@ -651,6 +679,7 @@ object ScPrefs {
         )),
         ScPrefScreen("CONVERSATION", Res.string.pref_category_conversation, Res.string.pref_category_conversation_summary, listOf(
             OPEN_AT_UNREAD,
+            SEND_JUMPS_TO_BOTTOM,
             THREAD_REPLIES_IN_MAIN_TIMELINE,
             FLOATING_DATE,
             ScPrefCategory("MESSAGE_ACTIONS", Res.string.pref_category_message_actions, null, listOf(
@@ -688,6 +717,7 @@ object ScPrefs {
                 HIDE_MESSAGE_AUTHENTICITY_WARNINGS_IN_BRIDGED_CHATS,
             )),
             ScPrefCategory("MESSAGE_APPEARANCE", Res.string.pref_category_message_appearance, null, listOf(
+                SENDER_NAME_COLORS,
                 MESSAGE_FONT_SIZE,
                 MESSAGE_MAX_WIDTH,
                 MESSAGE_OTHER_SIDE_MARGIN,

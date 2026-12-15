@@ -13,8 +13,6 @@ import chat.schildi.revenge.Destination
 import chat.schildi.revenge.DestinationCategory
 import chat.schildi.revenge.DestinationStateHolder
 import chat.schildi.revenge.LocalDestinationState
-import chat.schildi.revenge.NavigationPreference
-import chat.schildi.revenge.compose.components.PlatformBackHandler
 import chat.schildi.revenge.config.keybindings.DestinationEnum
 
 @Composable
@@ -31,36 +29,14 @@ fun ConversationDetailsMultiPaneScreen(
 
     BoxWithConstraints(modifier) {
         val minSplitWidth = ScPrefs.CONVERSATION_DETAILS_SPLIT_MIN_WIDTH.value().dp
-        val collapseSinglePane = maxWidth < minSplitWidth
-        val hasDetails =
-            destination.details.state.collectAsState().value.destination !is Destination.MultiPaneRoomInfoPlaceholder
-        val shouldHidePlaceholders = ScPrefs.HIDE_EMPTY_CONVERSATION_DETAILS_PANE.value()
-        PlatformBackHandler(enabled = hasDetails) {
-            destination.details.navigate(Destination.MultiPaneRoomInfoPlaceholder, NavigationPreference.REPLACE)
-        }
-        MultiPaneLayout(
+        val primaryDestination = destination.conversation.state.collectAsState().value.destination as? Destination.Conversation
+        DualPaneLayout(
             outerDestination = destination,
-            innerDestinations =
-                listOfNotNull(
-                    if (collapseSinglePane && hasDetails) {
-                        null
-                    } else {
-                        destination.conversation.wrapped(
-                            destination = destination,
-                            isDetails = false,
-                        )
-                    },
-                    if (!hasDetails && (collapseSinglePane || shouldHidePlaceholders)) {
-                        null
-                    } else {
-                        destination.details.wrapped(
-                            destination = destination,
-                            isDetails = true,
-                        )
-                    },
-                ),
+            main = destination.conversation.wrapped(destination, primaryDestination, isDetails = false),
+            details = destination.details.wrapped(destination, primaryDestination, isDetails = true),
+            collapseSinglePane = maxWidth < minSplitWidth,
+            hideEmptyDetails = ScPrefs.HIDE_EMPTY_CONVERSATION_DETAILS_PANE.value(),
             contentModifier = contentModifier,
-            preserveStateFor = destination.conversation,
         )
     }
 }
@@ -68,13 +44,14 @@ fun ConversationDetailsMultiPaneScreen(
 @Composable
 private fun DestinationStateHolder.wrapped(
     destination: Destination.ConversationDetailsMultiPane,
+    primaryDestination: Destination.Conversation?,
     isDetails: Boolean,
     parent: DestinationStateHolder? = LocalDestinationState.current,
 ): MultiPaneLayoutDestinationStateHolderWrapper {
-    val primaryDestination = destination.conversation.state.collectAsState().value.destination as? Destination.Conversation
-    val primaryDestinationPrefersDetails = primaryDestination?.preferDetailsPane == true
-    val allowThreadsInDetails = ALLOW_THREADS_IN_DETAILS_PANE.value() && !primaryDestinationPrefersDetails
-    return remember(destination, isDetails, parent, primaryDestinationPrefersDetails, allowThreadsInDetails) {
+    val mainDestinationId = primaryDestination?.destinationId ?: DestinationEnum.Conversation
+    val roomId = primaryDestination?.roomId
+    val allowThreadsInDetails = ALLOW_THREADS_IN_DETAILS_PANE.value() && primaryDestination?.preferDetailsPane != true
+    return remember(destination, isDetails, parent, mainDestinationId, roomId, allowThreadsInDetails) {
         buildMultiPaneDestinationStateHolderWrapper(
             parent = parent,
             inner = this,
@@ -82,7 +59,7 @@ private fun DestinationStateHolder.wrapped(
             accessMain = { destination.conversation },
             accessDetails = { destination.details },
             createPlaceholder = { Destination.MultiPaneRoomInfoPlaceholder },
-            mainDestination = primaryDestination?.destinationId ?: DestinationEnum.Conversation,
+            mainDestinationId = mainDestinationId,
             allowedDetailsDestinations = listOfNotNull(
                 DestinationEnum.RoomDetails,
                 DestinationEnum.RoomMembers,
@@ -98,7 +75,7 @@ private fun DestinationStateHolder.wrapped(
                 DestinationCategory.CONVERSATION_THREAD.takeIf { allowThreadsInDetails },
             ),
             isCompatibleDetails = {
-                it is Destination.WithRoomOptional && (it.roomId == null || it.roomId == primaryDestination?.roomId)
+                it is Destination.WithRoomOptional && (it.roomId == null || it.roomId == roomId)
             }
         )
     }

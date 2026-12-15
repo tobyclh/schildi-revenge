@@ -20,6 +20,7 @@ import chat.schildi.revenge.NavigationPreference
 import chat.schildi.revenge.actions.ActionResult
 import chat.schildi.revenge.actions.KeyboardActionHandler
 import chat.schildi.revenge.compose.components.AdaptiveRow
+import chat.schildi.revenge.compose.components.PlatformBackHandler
 import chat.schildi.revenge.compose.focus.rememberFocusId
 import chat.schildi.resources.ComposableStringHolder
 import chat.schildi.revenge.LocalDestinationState
@@ -29,9 +30,10 @@ import chat.schildi.revenge.preferences.value
 import kotlinx.collections.immutable.toPersistentList
 import kotlin.uuid.Uuid
 
-private data class MultiPaneLayoutTarget(
+private data class DualPaneLayoutTarget(
     val destinationHolder: MultiPaneLayoutDestinationStateHolderWrapper,
     val holderId: Uuid,
+    val destination: Destination,
     val focusId: Uuid,
 )
 
@@ -89,31 +91,49 @@ fun requireMultiPaneLayout(
 }
 
 @Composable
-fun MultiPaneLayout(
+fun DualPaneLayout(
     outerDestination: Destination,
-    innerDestinations: List<MultiPaneLayoutDestinationStateHolderWrapper>,
+    main: MultiPaneLayoutDestinationStateHolderWrapper,
+    details: MultiPaneLayoutDestinationStateHolderWrapper,
+    collapseSinglePane: Boolean,
+    hideEmptyDetails: Boolean = false,
+    forceMainPaneOnly: Boolean = false,
     modifier: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
     preferredTitleDestinationIndex: Int = 0,
-    preserveStateFor: DestinationStateHolder? = null,
 ) {
-    val savedPaneState = if (preserveStateFor != null) rememberSaveableStateHolder() else null
+    val mainState = main.state.collectAsState().value
+    val detailsState = details.state.collectAsState().value
+    val hasDetails = detailsState.destination !is Destination.MultiPanePlaceholder
+    PlatformBackHandler(enabled = hasDetails) {
+        val parent = (detailsState.destination as? Destination.Conversation)?.parentConversation()
+        if (collapseSinglePane && outerDestination is Destination.InboxConversationMultiPane && parent != null) {
+            details.navigate(parent, NavigationPreference.REPLACE)
+        } else {
+            details.closeSplit()
+        }
+    }
+
+    val showMain = forceMainPaneOnly || !collapseSinglePane || !hasDetails
+    val showDetailsPane = !forceMainPaneOnly && (hasDetails || (!collapseSinglePane && !hideEmptyDetails))
+    val innerDestinations = listOfNotNull(
+        if (showMain) main to mainState else null,
+        if (showDetailsPane) details to detailsState else null,
+    )
+    val saveableStateHolder = rememberSaveableStateHolder()
     val (outerModifier, innerContentModifier) = if (innerDestinations.size == 1) {
         Pair(modifier, contentModifier)
     } else {
         Pair(modifier.then(contentModifier), Modifier)
     }
-    val targets = innerDestinations.map { destinationHolder ->
-        val holderId = destinationHolder.state.collectAsState().value.holderId
-        key(holderId) {
-            val focusId = rememberFocusId()
-            remember(destinationHolder, holderId, focusId) {
-                MultiPaneLayoutTarget(
-                    destinationHolder = destinationHolder,
-                    holderId = holderId,
-                    focusId = focusId,
-                )
-            }
+    val targets = innerDestinations.map { (destinationHolder, state) ->
+        key(state.holderId) {
+            DualPaneLayoutTarget(
+                destinationHolder = destinationHolder,
+                holderId = state.holderId,
+                destination = state.destination,
+                focusId = rememberFocusId(),
+            )
         }
     }
     PublishSplitDestinationTitle(
@@ -127,10 +147,12 @@ fun MultiPaneLayout(
     ) {
         targets.forEachIndexed { index, target ->
             key(target.holderId) {
-                val pane: @Composable () -> Unit = {
+                // Need to remember saveable states across single-pane mode disposing panes
+                saveableStateHolder.SaveableStateProvider(target.holderId.toString()) {
                     SplitScreenDestination(
                         focusId = target.focusId,
                         destinationHolder = target.destinationHolder,
+                        destination = target.destination,
                         contentModifier = innerContentModifier,
                         actionProvider = multiPaneKeyboardActionProvider(target.destinationHolder),
                         meta = MultiPaneMeta(
@@ -140,11 +162,6 @@ fun MultiPaneLayout(
                             paneCount = targets.size,
                         ),
                     )
-                }
-                if (savedPaneState != null && target.destinationHolder.inner === preserveStateFor) {
-                    savedPaneState.SaveableStateProvider(target.holderId.toString(), pane)
-                } else {
-                    pane()
                 }
             }
         }
@@ -208,7 +225,7 @@ fun buildMultiPaneDestinationStateHolderWrapper(
     accessMain: () -> DestinationStateHolder,
     accessDetails: () -> DestinationStateHolder,
     createPlaceholder: () -> Destination.MultiPanePlaceholder,
-    mainDestination: DestinationEnum,
+    mainDestinationId: DestinationEnum,
     allowedDetailsDestinations: List<DestinationEnum>,
     allowedDetailsCategories: List<DestinationCategory>,
     isCompatibleDetails: (Destination) -> Boolean = { true },
@@ -257,7 +274,7 @@ fun buildMultiPaneDestinationStateHolderWrapper(
     }
 ) { navDestination ->
     when {
-        navDestination.destinationId == mainDestination -> {
+        navDestination.destinationId == mainDestinationId -> {
             val main = accessMain()
             if (main.state.value.destination != navDestination) {
                 main.navigate(navDestination, NavigationPreference.REPLACE)

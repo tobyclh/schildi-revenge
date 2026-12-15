@@ -4,11 +4,11 @@ import android.app.Application
 import androidx.emoji2.text.EmojiCompat
 import ca.gosyer.appdirs.impl.attachAppDirs
 import chat.schildi.revenge.glue.AndroidSyncOrchestrationAppStateProvider
+import chat.schildi.revenge.model.DraftRepo
 import chat.schildi.revenge.notification.AndroidNotifier
 import chat.schildi.revenge.preferences.RevengePrefs
 import chat.schildi.revenge.push.AndroidPushRegistrationHandler
 import chat.schildi.revenge.util.ExternalViewCache
-import chat.schildi.revenge.util.filepicker.ComposerAttachmentCache
 import co.touchlab.kermit.Logger
 import co.touchlab.kermit.platformLogWriter
 import io.element.android.libraries.core.extensions.runCatchingExceptions
@@ -54,7 +54,7 @@ class RevengeApplication : Application() {
         EmojiCompat.init(this)
 
         val initScope = ScCoroutines.scope(Dispatchers.IO, "AppInit")
-        ComposerAttachmentCache.clearAsync(initScope)
+        DraftRepo.startPersistence()
         ExternalViewCache.clearAsync(initScope)
         AndroidSyncOrchestrationAppStateProvider.start(this)
         initPlatform(

@@ -6,6 +6,7 @@ import chat.schildi.revenge.config.keybindings.Action
 import co.touchlab.kermit.Logger
 import co.touchlab.kermit.platformLogWriter
 import chat.schildi.revenge.ipc.SingleInstance
+import chat.schildi.revenge.model.DraftRepo
 import chat.schildi.revenge.util.ExternalViewCache
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.context
@@ -15,6 +16,7 @@ import com.github.ajalt.clikt.parameters.arguments.multiple
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.option
 import kotlinx.coroutines.Dispatchers
+import java.awt.Toolkit
 import kotlin.system.exitProcess
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -80,6 +82,9 @@ class MainCommand : CliktCommand("schildi-revenge") {
         SingleInstance.ensureSingleInstanceOrExit(
             openExistingInstance = initialCommand == null && !startInTray,
         )
+        // X11 AWT derives WM_CLASS from the first caller's stack.
+        Toolkit.getDefaultToolkit()
+        DraftRepo.startPersistence()
         ExternalViewCache.clearAsync(ScCoroutines.scope(Dispatchers.IO, "ExternalViewCache"))
         ComposeApp.main(startInTray, initialCommand)
     }

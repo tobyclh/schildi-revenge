@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.TravelExplore
@@ -27,17 +26,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.key
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -52,6 +50,7 @@ import chat.schildi.revenge.actions.LocalListActionProvider
 import chat.schildi.revenge.actions.hierarchicalKeyboardActionProvider
 import chat.schildi.revenge.compose.components.DiagnosticsRow
 import chat.schildi.revenge.compose.components.EmptyListScreen
+import chat.schildi.revenge.compose.components.rememberLazyListStateKeyed
 import chat.schildi.revenge.compose.focus.FocusContainer
 import chat.schildi.revenge.compose.search.LocalSearchProvider
 import chat.schildi.resources.toStringHolder
@@ -71,6 +70,7 @@ import chat.schildi.revenge.model.spaces.resolveSelection
 import chat.schildi.revenge.publishTitle
 import chat.schildi.revenge.viewModelKey
 import chat.schildi.theme.scExposures
+import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
@@ -103,7 +103,6 @@ fun InboxScreen(
 
     // Filters that should reset list state
     val searchQuery = LocalKeyboardActionHandler.current.searchQueryForDestination(viewModel)
-        .collectAsState("").value
     val accounts = viewModel.accounts.collectAsState().value
     val accountsSorted = viewModel.accountsSorted.collectAsState().value
     val accountUnreadCounts = viewModel.accountUnreadCounts.collectAsState().value
@@ -119,11 +118,13 @@ fun InboxScreen(
         null
     }
 
-    val listState = key(searchQuery, selectedSpace?.selectionId) {
-        rememberLazyListState()
-    }
+    val listState = rememberLazyListStateKeyed(
+        destination,
+        searchQuery,
+        selectedSpace?.selectionId,
+    )
 
-    val drafts = DraftRepo.roomsWithDrafts.collectAsState(persistentSetOf())
+    val drafts by DraftRepo.threadsWithDrafts.collectAsState(persistentMapOf())
     FocusContainer(
         LocalSearchProvider provides viewModel,
         LocalKeyboardActionProvider provides viewModel.hierarchicalKeyboardActionProvider(),
@@ -138,7 +139,7 @@ fun InboxScreen(
             val verticalSpaceBar = ScPrefs.VERTICAL_SPACE_BAR.value() && maxWidth >= 240.dp
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 InboxTopNavigation(
-                    viewModel.windowTitle.collectAsState(null).value?.render(),
+                    viewModel.windowTitle.collectAsState().value.render(),
                     preferredSessionId = accountsSorted?.singleOrNull { it.isCurrentlyVisible }?.sessionId,
                 )
                 val roomsState = viewModel.filteredRooms.collectAsState().value
@@ -283,7 +284,7 @@ fun InboxScreen(
                                     InboxRow(
                                         viewModel,
                                         room,
-                                        hasDraft = room.key in drafts.value,
+                                        drafts = drafts[room.key],
                                         user = remember(accounts) { accounts?.get(room.sessionId)?.user },
                                         needsAccountDisambiguation = needsDisambiguation,
                                         iconsOnly = iconsOnly,

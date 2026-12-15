@@ -37,14 +37,20 @@ import chat.schildi.revenge.actions.RoomContextSuggestionsProvider
 import chat.schildi.revenge.actions.UserIdSuggestion
 import chat.schildi.revenge.actions.UserIdSuggestionsProvider
 import chat.schildi.revenge.actions.execute
-import chat.schildi.revenge.actions.importClipboardAttachment
+import chat.schildi.revenge.actions.ClipboardAttachment
+import chat.schildi.revenge.actions.hasClipboardAttachment
 import chat.schildi.revenge.actions.launchActionAsync
 import chat.schildi.revenge.actions.mapActionResult
 import chat.schildi.revenge.actions.orActionInapplicable
 import chat.schildi.revenge.actions.orActionValidationError
+import chat.schildi.revenge.actions.platformGetClipboardEntry
 import chat.schildi.revenge.actions.platformHasUserFacingFilePaths
 import chat.schildi.revenge.actions.platformOpenFile
 import chat.schildi.revenge.actions.platformPersistDownload
+import chat.schildi.revenge.actions.readClipboardAttachment
+import chat.schildi.revenge.actions.readClipboardFiles
+import chat.schildi.revenge.actions.readClipboardHtml
+import chat.schildi.revenge.actions.readClipboardText
 import chat.schildi.revenge.actions.toActionResult
 import chat.schildi.revenge.compose.destination.conversation.virtual.TimelineItemDebugLineInstance
 import chat.schildi.revenge.compose.search.SearchProvider
@@ -67,6 +73,7 @@ import chat.schildi.revenge.compose.media.peakBuckets
 import chat.schildi.revenge.compose.media.renderSelection
 import chat.schildi.revenge.model.ComposerViewModel
 import chat.schildi.revenge.model.VoiceTrim
+import chat.schildi.revenge.model.DraftAttachmentSource
 import chat.schildi.revenge.model.DraftAuxState
 import chat.schildi.revenge.model.DraftKey
 import chat.schildi.revenge.model.DraftRepo
@@ -74,24 +81,32 @@ import chat.schildi.revenge.model.DraftStateWrapper
 import chat.schildi.revenge.model.DraftType
 import chat.schildi.revenge.model.DraftValue
 import chat.schildi.revenge.model.ImagePackProvider
+import chat.schildi.revenge.model.IncomingShare
 import chat.schildi.revenge.model.LoadCheckPoint
 import chat.schildi.revenge.model.LoadStateHolder
 import chat.schildi.revenge.model.MutualRoomsProvider
 import chat.schildi.revenge.model.PendingAction
 import chat.schildi.revenge.model.PendingActionState
 import chat.schildi.revenge.model.PendingGlobalActions
+import chat.schildi.revenge.model.PendingShare
+import chat.schildi.revenge.model.RevengeRoomListDataSource
 import chat.schildi.revenge.model.RoomActionProvider
 import chat.schildi.revenge.model.RoomFeatures.allowRoomMentions
 import chat.schildi.revenge.model.RoomFeatures.toSupportedMarkdownFeatures
+import chat.schildi.revenge.model.SharedFile
 import chat.schildi.revenge.model.ShowMediaPolicy
 import chat.schildi.revenge.model.UserActionProvider
 import chat.schildi.revenge.model.asCheckpointLoadedOrPending
 import chat.schildi.revenge.model.buildAttachmentForFile
+import chat.schildi.revenge.model.buildRemoteAttachmentForMessage
 import chat.schildi.revenge.model.canSendEmpty
+import chat.schildi.revenge.model.fileOrNull
 import chat.schildi.revenge.model.getCurrentCompletionEntity
 import chat.schildi.revenge.model.intentionalMentions
+import chat.schildi.revenge.model.isForwardable
 import chat.schildi.revenge.model.platformOnMessageSent
 import chat.schildi.revenge.model.reactionEmojiForShortcode
+import chat.schildi.revenge.model.sendsNewTimelineMessage
 import chat.schildi.revenge.model.shouldApplyMediaPolicy
 import chat.schildi.revenge.model.shouldSendTypingIndicator
 import chat.schildi.revenge.model.suggestedEmojis
@@ -115,7 +130,11 @@ import co.touchlab.kermit.Logger
 import com.beeper.android.messageformat.MatrixFormatInteractionState
 import com.beeper.android.messageformat.MatrixToLink
 import com.beeper.android.messageformat.composer.MatrixMarkdownTextFieldState
+import com.beeper.android.messageformat.composer.composerClipEntry
+import com.beeper.android.messageformat.composer.messageClipEntry
+import com.beeper.android.messageformat.composer.readComposerContent
 import com.beeper.android.messageformat.markdown.MarkdownFeature
+import com.beeper.android.messageformat.markdown.MatrixMarkdownContent
 import com.beeper.android.messageformat.markdown.MatrixMarkdownParser
 import io.element.android.features.messages.impl.timeline.EventFocusResult
 import io.element.android.features.messages.impl.timeline.ScTimelineController
@@ -171,6 +190,7 @@ import io.element.android.libraries.matrix.api.timeline.item.event.StickerMessag
 import io.element.android.libraries.matrix.api.timeline.item.event.TextLikeMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.VideoMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.VoiceMessageType
+import io.element.android.libraries.matrix.api.timeline.item.event.formattedBody
 import io.element.android.libraries.matrix.api.timeline.item.event.getDisambiguatedDisplayName
 import io.element.android.libraries.matrix.api.timeline.item.event.toEventOrTransactionId
 import io.element.android.libraries.matrix.api.timeline.item.virtual.VirtualTimelineItem
@@ -188,14 +208,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
@@ -455,9 +478,13 @@ class ConversationViewModel(
     fun threadUnreadCount(threadId: ThreadId): Flow<Long> =
         joinedRoom.flatMapLatest { it?.threadUnreadCount(threadId) ?: flowOf(0L) }
 
-    override val roomInfo = baseRoom.flatMapLatest {
+    override val roomInfo = baseRoom.dropWhile { it == null }.flatMapLatest {
         it?.roomInfoFlow ?: flowOf(null)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        RevengeRoomListDataSource.cachedRoom(sessionId, roomId)?.summary?.info
+    )
 
     val typingUsers = joinedRoom.flatMapLatest { joined ->
         joined?.roomTypingMembersFlow?.map { it.toPersistentList() } ?: flowOf(null)
@@ -1077,6 +1104,9 @@ class ConversationViewModel(
     override val isSendInProgress = DraftRepo.followSendInProgress(draftKey)
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    override val isLoadingAttachment = DraftRepo.followIsLoadingAttachment(draftKey)
+        .stateIn(viewModelScope, SharingStarted.Lazily, false)
+
     override val textFieldState: StateFlow<MatrixMarkdownTextFieldState> = if (draftKey == null) {
         // Dummy
         flowOf(MatrixMarkdownTextFieldState())
@@ -1096,6 +1126,11 @@ class ConversationViewModel(
     override val roomMarkdownFeatures = roomFeatures.map { roomFeatures ->
         roomFeatures?.formatting?.toSupportedMarkdownFeatures() ?: MarkdownFeature.ALL
     }.stateIn(viewModelScope, SharingStarted.Eagerly, MarkdownFeature.ALL)
+    override val canPingRoom = combine(
+        roomFeatures.map { it?.formatting?.allowRoomMentions() ?: true },
+        roomPermissions.map { it?.canPingRoom ?: true },
+        Boolean::and,
+    ).stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     // May consider to update these more live at some point... if we care
     private val recentEmojis = clientFlow.mapLatest { client ->
@@ -1113,11 +1148,7 @@ class ConversationViewModel(
     private val composerSuggestionsProvider = ComposerSuggestionsProvider(
         queryFlow = composerState,
         userIdSuggestionsProvider = this,
-        canPingRoomFlow = combine(
-            roomFeatures.map { it?.formatting?.allowRoomMentions() ?: true },
-            roomPermissions.map { it?.canPingRoom ?: true },
-            Boolean::and,
-        ),
+        canPingRoomFlow = canPingRoom,
         imagePackFlow = imagePacks,
         recentEmojiFlow = recentEmojis,
     )
@@ -1132,12 +1163,13 @@ class ConversationViewModel(
         scPreferencesStore.settingFlow(ScPrefs.MINIMAL_MODE),
         roomInfo,
         roomPermissions,
-    ) { state, force, minimalMode, info, permissions ->
+        isLoadingAttachment,
+    ) { state, force, minimalMode, info, permissions, loadingAttachment ->
         if (info?.successorRoom != null && permissions?.canSendMessages != true) {
             // We're already showing the room upgrade banner
             false
         } else {
-            force || !minimalMode || !state.isEmpty()
+            force || !minimalMode || !state.isEmpty() || loadingAttachment
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, forceShowComposer.value)
 
@@ -1345,39 +1377,87 @@ class ConversationViewModel(
 
                         DraftType.ATTACHMENT -> {
                             val caption = text.body.takeIf { it.isNotBlank() }
+                            val attachment = draft.attachment
+                                ?: return@result Result.failure(IllegalStateException("No attachment attached"))
+                            val file = when (val source = attachment.source) {
+                                is DraftAttachmentSource.Local -> source.file
+                                is DraftAttachmentSource.Remote -> {
+                                    val media = source.mediaSource
+                                    val fileName = source.filename.orEmpty()
+                                    val formattedCaption = text.formattedBody?.let {
+                                        FormattedBody(MessageFormat.HTML, it)
+                                    }
+                                    val message = when (attachment) {
+                                        is Attachment.Voice -> error("Voice recordings are local")
+                                        is Attachment.Audio -> AudioMessageType(
+                                            filename = fileName,
+                                            caption = caption,
+                                            formattedCaption = formattedCaption,
+                                            source = media,
+                                            info = attachment.audioInfo,
+                                        )
+                                        is Attachment.Generic -> FileMessageType(
+                                            filename = fileName,
+                                            caption = caption,
+                                            formattedCaption = formattedCaption,
+                                            source = media,
+                                            info = attachment.fileInfo,
+                                        )
+                                        is Attachment.Image -> ImageMessageType(
+                                            filename = fileName,
+                                            caption = caption,
+                                            formattedCaption = formattedCaption,
+                                            source = media,
+                                            info = attachment.imageInfo,
+                                        )
+                                        is Attachment.Video -> VideoMessageType(
+                                            filename = fileName,
+                                            caption = caption,
+                                            formattedCaption = formattedCaption,
+                                            source = media,
+                                            info = attachment.videoInfo,
+                                        )
+                                    }
+                                    return@result currentTimeline.sendRemoteAttachment(
+                                        attachment = message,
+                                        intentionalMentions = text.intentionalMentions,
+                                        inReplyToEventId = draft.inReplyTo?.eventId,
+                                    )
+                                }
+                            }
                             val formattedCaption = text.formattedBody
-                            when (val attachment = draft.attachment) {
+                            when (attachment) {
                                 is Attachment.Audio -> {
                                     currentTimeline.sendAudio(
-                                        file = attachment.file,
+                                        file = file,
                                         audioInfo = attachment.audioInfo,
                                         caption = caption,
                                         formattedCaption = formattedCaption,
                                         intentionalMentions = text.intentionalMentions,
                                         plaintext = shouldSendAsPlaintext,
                                         inReplyToEventId = draft.inReplyTo?.eventId,
-                                    ).scheduleAttachmentCleanup(attachment)
+                                    )
                                 }
 
                                 is Attachment.Voice -> {
-                                    sendVoiceAttachment(currentTimeline, attachment, draft.inReplyTo?.eventId)
+                                    return@result sendVoiceAttachment(currentTimeline, attachment, draft.inReplyTo?.eventId)
                                 }
 
                                 is Attachment.Generic -> {
                                     currentTimeline.sendFile(
-                                        file = attachment.file,
+                                        file = file,
                                         fileInfo = attachment.fileInfo,
                                         caption = caption,
                                         formattedCaption = formattedCaption,
                                         intentionalMentions = text.intentionalMentions,
                                         plaintext = shouldSendAsPlaintext,
                                         inReplyToEventId = draft.inReplyTo?.eventId,
-                                    ).scheduleAttachmentCleanup(attachment)
+                                    )
                                 }
 
                                 is Attachment.Image -> {
                                     currentTimeline.sendImage(
-                                        file = attachment.file,
+                                        file = file,
                                         thumbnailFile = null, // TODO?
                                         imageInfo = attachment.imageInfo,
                                         caption = caption,
@@ -1385,12 +1465,12 @@ class ConversationViewModel(
                                         intentionalMentions = text.intentionalMentions,
                                         plaintext = shouldSendAsPlaintext,
                                         inReplyToEventId = draft.inReplyTo?.eventId,
-                                    ).scheduleAttachmentCleanup(attachment)
+                                    )
                                 }
 
                                 is Attachment.Video -> {
                                     currentTimeline.sendVideoWithInMemoryThumbnail(
-                                        file = attachment.file,
+                                        file = file,
                                         thumbnail = attachment.thumbnail,
                                         videoInfo = attachment.videoInfo,
                                         caption = caption,
@@ -1398,11 +1478,9 @@ class ConversationViewModel(
                                         intentionalMentions = text.intentionalMentions,
                                         plaintext = shouldSendAsPlaintext,
                                         inReplyToEventId = draft.inReplyTo?.eventId,
-                                    ).scheduleAttachmentCleanup(attachment)
+                                    )
                                 }
-
-                                null -> Result.failure(IllegalStateException("No attachment attached"))
-                            }
+                            }.scheduleAttachmentCleanup(attachment)
                         }
 
                         DraftType.CUSTOM_EVENT -> {
@@ -1443,6 +1521,11 @@ class ConversationViewModel(
                     log.v("Message sent successfully in $roomId")
                     sent = true
                     platformOnMessageSent(sessionId, roomId)
+                    if (draft.type.sendsNewTimelineMessage() &&
+                        scPreferencesStore.getSetting(ScPrefs.SEND_JUMPS_TO_BOTTOM)
+                    ) {
+                        jumpToBottom()
+                    }
                     ActionResult.Success()
                 } else {
                     log.w("Failed to send message in $roomId", result.exceptionOrNull())
@@ -1453,15 +1536,11 @@ class ConversationViewModel(
                     }
                 }
             } finally {
-                if (sent) {
-                    val current = DraftRepo.lookupDraft(draftKey)
-                    if (draft.attachment is Attachment.Voice && current != null && draft.rawBody.isNotEmpty()) {
-                        DraftRepo.replace(draftKey, DraftStateWrapper(textFieldState = current.textFieldState))
-                    } else {
-                        DraftRepo.deleteDraft(draftKey)
-                    }
-                }
-                DraftRepo.clearSendInProgress(draftKey)
+                DraftRepo.finishSend(
+                    draftKey,
+                    sent = sent,
+                    preserveText = draft.attachment is Attachment.Voice && draft.rawBody.isNotEmpty(),
+                )
             }
         }
         if (composerSettings.value.autoHideComposer || draft.type == DraftType.REACTION) {
@@ -1523,10 +1602,11 @@ class ConversationViewModel(
 
     override fun clearAttachment(): ActionResult {
         draftKey ?: return ActionResult.Inapplicable
-        var removedAttachment: Attachment? = null
-        DraftRepo.update(draftKey) {
-            removedAttachment = it.attachment
-            if (removedAttachment == null) {
+        if (DraftRepo.lookupDraft(draftKey)?.auxState?.attachment == null) {
+            return ActionResult.Inapplicable
+        }
+        return DraftRepo.update(draftKey) {
+            if (it.attachment == null) {
                 it
             } else {
                 it.copy(
@@ -1534,13 +1614,7 @@ class ConversationViewModel(
                     type = it.type.takeIf { it != DraftType.ATTACHMENT } ?: DraftType.TEXT,
                 )
             }
-        }
-        removedAttachment?.takeIf { it.isFileAppOwned }?.let { file ->
-            GlobalActionsScope.launch(Dispatchers.IO) {
-                file.deleteIfAppOwned()
-            }
-        }
-        return if (removedAttachment == null) ActionResult.Inapplicable else ActionResult.Success()
+        }.orActionInapplicable()
     }
 
     override fun clearComposer(clearHistory: Boolean): ActionResult {
@@ -1601,16 +1675,17 @@ class ConversationViewModel(
                 GlobalActionsScope.launch(Dispatchers.IO) {
                     uploadHandler.await()
                         .onFailure { log.w("Failed to upload attachment in $roomId", it) }
-                    attachment.file.parentFile?.delete()
+                    attachment.fileOrNull?.parentFile?.delete()
                 }
             }
         }
     }
 
-    private fun Attachment.deleteIfAppOwned() {
-        if (isFileAppOwned && file.parentFile?.deleteRecursively() == false) {
+    private fun Attachment.Voice.deleteIfAppOwned() {
+        if (!file.delete() && file.exists()) {
             log.w("Failed to delete composer attachment ${file.absolutePath}")
         }
+        file.parentFile?.delete()
     }
 
     override fun attachVoiceRecording(recording: Attachment.Voice): Boolean {
@@ -1646,12 +1721,7 @@ class ConversationViewModel(
             log.w("Failed to parse file uri: $path", e)
             return false
         }
-        return context.launchActionAsync(
-            "addAttachment",
-            viewModelScope,
-            Dispatchers.IO,
-            "addAttachment",
-        ) {
+        return context.addAttachmentAsync {
             loadAttachmentFileIntoComposer(file)
         } is ActionResult.Success
     }
@@ -1717,7 +1787,7 @@ class ConversationViewModel(
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    override val windowTitle: Flow<ComposableStringHolder?> = combine(
+    override val windowTitle: StateFlow<ComposableStringHolder?> = combine(
         roomInfo,
         roomPreview,
         userProfile,
@@ -1743,9 +1813,34 @@ class ConversationViewModel(
 
             }
         )
-    }.filterNotNull()
+    }.filterNotNull().stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     init {
+        draftKey?.let { key ->
+            viewModelScope.launch {
+                combine(
+                    composerState.map { (it as? DraftValue)?.inReplyTo as? InReplyTo.NotLoaded }.distinctUntilChanged(),
+                    activeTimeline,
+                ) { reply, timeline ->
+                    if (reply == null || timeline == null) null else reply to timeline
+                }.collectLatest { request ->
+                    val (reply, timeline) = request ?: return@collectLatest
+                    val preview = try {
+                        when (val details = timeline.loadReplyDetails(reply.eventId)) {
+                            is InReplyTo.Ready, is InReplyTo.Error -> details
+                            else -> InReplyTo.Error(reply.eventId, "Reply details unavailable")
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        log.w("Failed to load draft reply preview", e)
+                        InReplyTo.Error(reply.eventId, "Reply details unavailable")
+                    }
+                    DraftRepo.updateReplyPreview(key, reply, preview)
+                }
+            }
+        }
+
         baseRoom.onEach { room ->
             room?.subscribeToSync()
         }
@@ -2051,16 +2146,44 @@ class ConversationViewModel(
                     }
                 }
 
+                Action.Conversation.ComposerCopySelection -> {
+                    draftKey ?: return@run ActionResult.Inapplicable
+                    if (composerState.value !is DraftValue) return@run ActionResult.Inapplicable
+                    val selected = DraftRepo.ensureDraftState(draftKey).textFieldState.selectedContent()
+                        ?: return@run ActionResult.Inapplicable
+                    copyToClipboard(
+                        selected.text,
+                        Res.string.command_copy_name_message_content.toStringHolder(),
+                        clipEntry = composerClipEntry(selected),
+                        silent = true,
+                    )
+                }
+
                 Action.Conversation.ComposerPasteText -> {
                     draftKey ?: return@run ActionResult.Inapplicable
                     if (DraftRepo.isSendInProgress(draftKey) || composerState.value !is DraftValue) {
                         return@run ActionResult.Inapplicable
                     }
-                    val content = getStringFromClipboard()
-                    if (content.isNullOrBlank()) {
-                        ActionResult.Inapplicable
-                    } else {
-                        DraftRepo.ensureDraftState(draftKey).textFieldState.insertAtCursor(content)
+                    launchActionAsync("composerPasteText", viewModelScope) {
+                        val clip = getClipboardEntry() ?: return@launchActionAsync ActionResult.Inapplicable
+                        val draft = composerState.value as? DraftValue ?: return@launchActionAsync ActionResult.Inapplicable
+                        if (DraftRepo.isSendInProgress(draftKey)) return@launchActionAsync ActionResult.Inapplicable
+                        val field = DraftRepo.ensureDraftState(draftKey).textFieldState
+                        val format = draft.formatOverride ?: preferredComposerFormat.value
+                        val formatted = if (format == ComposerFormat.MARKDOWN) {
+                            val parser = MatrixMarkdownParser(roomMarkdownFeatures.value, MessageFormatDefaults.composerParseStyle)
+                            clip.readComposerContent(parser, allowRoomMention = canPingRoom.value)?.takeIf { it.text.isNotEmpty() }
+                        } else {
+                            null
+                        }
+                        if (formatted != null) {
+                            field.insertContent(formatted)
+                        } else {
+                            val html = if (format == ComposerFormat.HTML) clip.readClipboardHtml() else null
+                            val text = html ?: clip.readClipboardText()?.takeUnless(String::isBlank)
+                                ?: return@launchActionAsync ActionResult.Inapplicable
+                            field.insertAtCursor(text)
+                        }
                         ActionResult.Success()
                     }
                 }
@@ -2070,16 +2193,15 @@ class ConversationViewModel(
                     if (DraftRepo.isSendInProgress(draftKey) || composerState.value !is DraftValue) {
                         return@run ActionResult.Inapplicable
                     }
-                    val importAttachment = getClipboardAttachment() ?: return@run ActionResult.Inapplicable
-                    launchActionAsync(
-                        "addAttachment",
-                        viewModelScope,
-                        Dispatchers.IO,
-                        "addAttachment",
-                    ) {
-                        importClipboardAttachment(importAttachment) { attachment ->
-                            loadAttachmentFileIntoComposer(attachment.file, attachment.mimeType, attachment.isAppOwned)
+                    val clip = platformGetClipboardEntry(platformContext)
+                    val files = clip?.readClipboardFiles().orEmpty()
+                    when {
+                        files.size > 1 -> ActionResult.Inapplicable
+                        files.size == 1 -> addAttachmentAsync {
+                            loadAttachmentFileIntoComposer(files[0])
                         }
+                        clip != null && clip.hasClipboardAttachment() -> pasteAttachment(this, clip::readClipboardAttachment)
+                        else -> ActionResult.Inapplicable
                     }
                 }
 
@@ -2111,16 +2233,7 @@ class ConversationViewModel(
                     }
                 }
 
-                Action.Conversation.JumpToBottom -> {
-                    timelineController.value?.focusOnLive() ?: run {
-                        log.e("Could not find timeline controller")
-                        return@run ActionResult.Failure("Timeline not ready")
-                    }
-                    _targetEvent.update {
-                        EventJumpTarget.Index(0).navigateFrom(it)
-                    }
-                    ActionResult.Success()
-                }
+                Action.Conversation.JumpToBottom -> jumpToBottom()
 
                 Action.Conversation.JumpToEventId -> {
                     val eventId = EventId(args.firstOrNull().orActionValidationError())
@@ -2267,6 +2380,29 @@ class ConversationViewModel(
         }
     }
 
+    private fun ActionContext.addAttachmentAsync(
+        actionName: String = "addAttachment",
+        appMessageId: String? = actionName,
+        block: suspend () -> ActionResult,
+    ): ActionResult {
+        draftKey ?: return ActionResult.Inapplicable
+        return launchActionAsync(
+            actionName = actionName,
+            scope = viewModelScope,
+            appMessageId = appMessageId,
+            context = Dispatchers.IO,
+        ) {
+            if (!DraftRepo.tryBeginLoadAttachmentAsync(draftKey)) {
+                return@launchActionAsync ActionResult.Inapplicable
+            }
+            try {
+                block()
+            } finally {
+                DraftRepo.clearLoadAttachmentInProgress(draftKey)
+            }
+        }
+    }
+
     private fun ActionContext.updateDraftAndFocus(transform: (DraftAuxState) -> DraftAuxState): ActionResult {
         draftKey ?: return ActionResult.Inapplicable
         forceShowComposer.value = true
@@ -2325,10 +2461,13 @@ class ConversationViewModel(
         return ActionResult.Success()
     }
 
-    override fun launchAttachmentPicker(context: ActionContext, source: AttachmentSource) = context.launchActionAsync(
+    override fun pasteAttachment(context: ActionContext, read: () -> ClipboardAttachment?) = context.addAttachmentAsync {
+        val attachment = read() ?: return@addAttachmentAsync ActionResult.Inapplicable
+        loadAttachmentFileIntoComposer(attachment.file, attachment.mimeType, isFileAppOwned = true)
+    }
+
+    override fun launchAttachmentPicker(context: ActionContext, source: AttachmentSource) = context.addAttachmentAsync(
         "attachmentPicker",
-        viewModelScope,
-        Dispatchers.IO
     ) {
         val fileResult = FilePicker.requestFilePicker(
             getString(Res.string.action_add_attachment),
@@ -2336,47 +2475,52 @@ class ConversationViewModel(
             source,
         )
         if (fileResult.isFailure) {
-            return@launchActionAsync fileResult.toActionResult()
+            return@addAttachmentAsync fileResult.toActionResult()
         }
         val selectedFile = fileResult.getOrNull()
-        return@launchActionAsync try {
+        return@addAttachmentAsync try {
             if (selectedFile != null) {
-                val result = loadAttachmentFileIntoComposer(
+                loadAttachmentFileIntoComposer(
                     file = selectedFile.file,
                     mimeType = selectedFile.mimeType,
                     isFileAppOwned = selectedFile.isAppOwned,
                 )
-                if (result !is ActionResult.Success && selectedFile.isAppOwned) {
-                    selectedFile.file.parentFile?.deleteRecursively()
-                }
-                result
             } else {
                 log.d("Attachment selection cancelled")
                 ActionResult.Success()
             }
         } catch (t: Throwable) {
-            selectedFile?.takeIf { it.isAppOwned }?.file?.parentFile?.deleteRecursively()
             log.e("Failed to open native file picker", t)
             ActionResult.Failure("Failed to open native file picker")
         }
     }
 
-    suspend fun loadAttachmentFileIntoComposer(
+    private suspend fun loadAttachmentFileIntoComposer(
         file: File,
         mimeType: String? = null,
         isFileAppOwned: Boolean = false,
-    ): ActionResult = withContext(Dispatchers.IO) {
-        draftKey ?: return@withContext ActionResult.Inapplicable
-        val attachment = buildAttachmentForFile(file, mimeType, isFileAppOwned)
-            ?: return@withContext ActionResult.Failure("File does not exist: ${file.absolutePath}")
-        DraftRepo.update(draftKey) {
-            it.copy(
-                attachment = attachment,
-                type = DraftType.ATTACHMENT,
-                editEventId = null,
-            )
+    ): ActionResult {
+        var attached = false
+        try {
+            return withContext(Dispatchers.IO) {
+                draftKey ?: return@withContext ActionResult.Inapplicable
+                val attachment = buildAttachmentForFile(file, mimeType, isFileAppOwned)
+                    ?: return@withContext ActionResult.Failure("File does not exist: ${file.absolutePath}")
+                ensureActive()
+                attached = DraftRepo.update(draftKey) {
+                    it.copy(
+                        attachment = attachment,
+                        type = DraftType.ATTACHMENT,
+                        editEventId = null,
+                    )
+                }
+                attached.orActionInapplicable()
+            }
+        } finally {
+            if (isFileAppOwned && !attached) {
+                file.parentFile?.deleteRecursively()
+            }
         }
-        ActionResult.Success()
     }
 
     private fun ActionContext.jumpToMessage(
@@ -2514,6 +2658,17 @@ class ConversationViewModel(
             }
     }
 
+    private fun jumpToBottom(): ActionResult {
+        timelineController.value?.focusOnLive() ?: run {
+            log.e("Could not find timeline controller")
+            return ActionResult.Failure("Timeline not ready")
+        }
+        _targetEvent.update {
+            EventJumpTarget.Index(0).navigateFrom(it)
+        }
+        return ActionResult.Success()
+    }
+
     private fun ActionContext.markEventAsRead(eventId: EventId, receiptType: ReceiptType): ActionResult {
         if (receiptType == ReceiptType.FULLY_READ && threadId.value != null) return ActionResult.Inapplicable
         val timeline = timelineController.value ?: return ActionResult.Failure("Timeline not ready")
@@ -2628,6 +2783,12 @@ class ConversationViewModel(
                 } else {
                     it
                 }
+            }.let {
+                if (event.eventId == null || (event.content as? MessageContent)?.type?.isForwardable() != true) {
+                    it - Action.Event.ForwardMessage
+                } else {
+                    it
+                }
             }
             override fun ensureActionType(action: Action) = action as? Action.Event
 
@@ -2732,18 +2893,53 @@ class ConversationViewModel(
                         }
                     } ?: ActionResult.Inapplicable
 
+                    Action.Event.ForwardMessage -> {
+                        val content = event.content as? MessageContent ?: return@run ActionResult.Inapplicable
+                        val share = when (val type = content.type) {
+                            is TextLikeMessageType -> PendingShare(
+                                textContent = formattedBodyToComposerContent(
+                                    body = type.body,
+                                    formattedBody = type.formatted,
+                                    hasRoomMention = content.isRoomMention == true,
+                                ),
+                                file = null,
+                            )
+                            is MessageTypeWithAttachment -> {
+                                // Cannot forward local attachments before sent, as we'll want to re-use the mxc
+                                event.eventId ?: return@run ActionResult.Inapplicable
+                                buildRemoteAttachmentForMessage(type)?.let { attachment ->
+                                    PendingShare(
+                                        textContent = type.caption?.takeIf { it.isNotBlank() }?.let { caption ->
+                                            formattedBodyToComposerContent(
+                                                body = caption,
+                                                formattedBody = type.formattedCaption,
+                                                hasRoomMention = content.isRoomMention == true,
+                                            )
+                                        },
+                                        file = SharedFile.Remote(attachment, sessionId),
+                                    )
+                                } ?: return@run ActionResult.Inapplicable
+                            }
+                            else -> return@run ActionResult.Inapplicable
+                        }
+                        IncomingShare.set(share)
+                        UiState.openWindow(Destination.Inbox, false)
+                        ActionResult.Success()
+                    }
+
                     Action.Event.CopyContent -> {
-                        (event.content as? MessageContent)?.body?.let { content ->
-                            copyToClipboard(content, Res.string.command_copy_name_message_content.toStringHolder())
+                        (event.content as? MessageContent)?.let { content ->
+                            val html = content.formattedBody()?.takeIf { it.format == MessageFormat.HTML }?.body
+                            copyToClipboard(
+                                content.body,
+                                Res.string.command_copy_name_message_content.toStringHolder(),
+                                clipEntry = messageClipEntry(content.body, html, roomMention = content.isRoomMention == true),
+                            )
                         } ?: ActionResult.Inapplicable
                     }
 
                     Action.Event.CopyFormattedBody -> {
-                        val formattedBody = when (val type = (event.content as? MessageContent)?.type) {
-                            is TextLikeMessageType -> type.formatted
-                            is MessageTypeWithAttachment -> type.formattedCaption
-                            else -> null
-                        }
+                        val formattedBody = (event.content as? MessageContent)?.formattedBody()
                         formattedBody?.let {
                             copyToClipboard(it.body, Res.string.command_copy_name_formatted_message_content.toStringHolder())
                         } ?: ActionResult.Inapplicable
@@ -3138,6 +3334,32 @@ class ConversationViewModel(
         }
     }
 
+    /**
+     * Convert a [body] (and its [formattedBody], if any) into [MatrixMarkdownContent] in a way
+     * that matches the composer's current preferred format, so editing or forwarding a message
+     * preserves formatting and mentions.
+     */
+    private fun formattedBodyToComposerContent(
+        body: String,
+        formattedBody: FormattedBody?,
+        hasRoomMention: Boolean,
+        preferredFormat: ComposerFormat = preferredComposerFormat.value,
+    ): MatrixMarkdownContent {
+        val html = formattedBody?.takeIf { it.format == MessageFormat.HTML }?.body
+        return when (preferredFormat) {
+            ComposerFormat.PLAIN -> MatrixMarkdownContent(body)
+            ComposerFormat.MARKDOWN -> {
+                val parser = MatrixMarkdownParser(
+                    roomMarkdownFeatures.value,
+                    MessageFormatDefaults.composerParseStyle,
+                )
+                if (html != null) parser.fromHtml(html, allowRoomMention = hasRoomMention)
+                else parser.fromPlainText(body, allowRoomMention = hasRoomMention)
+            }
+            ComposerFormat.HTML -> MatrixMarkdownContent(html ?: body)
+        }
+    }
+
     fun createEditDraftState(
         editEventId: EventOrTransactionId?,
         body: String,
@@ -3146,28 +3368,13 @@ class ConversationViewModel(
         hasRoomMention: Boolean,
         preferredFormat: ComposerFormat = preferredComposerFormat.value,
     ): DraftStateWrapper {
-        val (initialText, initialEntities) = when (preferredFormat) {
-            ComposerFormat.PLAIN -> Pair(body, emptyList())
-            ComposerFormat.MARKDOWN -> formattedBody?.takeIf { it.format == MessageFormat.HTML }?.let { formatted ->
-                MatrixMarkdownParser(
-                    roomMarkdownFeatures.value,
-                    MessageFormatDefaults.parseStyle,
-                ).fromHtml(formatted.body, allowRoomMention = hasRoomMention).let {
-                    Pair(it.text, it.entities)
-                }
-            } ?: Pair(body, emptyList())
-            ComposerFormat.HTML -> Pair(formattedBody?.takeIf { it.format == MessageFormat.HTML }?.body ?: body, emptyList())
-        }
+        val initialContent = formattedBodyToComposerContent(body, formattedBody, hasRoomMention, preferredFormat)
         return DraftStateWrapper(
-            textFieldState = MatrixMarkdownTextFieldState(
-                initialText = initialText,
-                initialSelection = TextRange(initialText.length),
-                initialEntities = initialEntities,
-            ),
+            textFieldState = MatrixMarkdownTextFieldState(initialContent),
             auxState = DraftAuxState(
                 type = type,
                 editEventId = editEventId,
-                initialBody = initialText,
+                initialBody = initialContent.text,
             ),
         )
     }

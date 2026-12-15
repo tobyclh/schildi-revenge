@@ -8,8 +8,8 @@ import com.beeper.android.messageformat.composer.MatrixMarkdownTextFieldState
 internal fun MatrixMarkdownTextFieldState.hasImeComposition(): Boolean =
     textFieldState.composition != null
 
-fun MatrixMarkdownTextFieldState.insertAtCursor(insert: String) = edit {
+internal fun MatrixMarkdownTextFieldState.insertAtCursor(text: String) = edit {
     val start = selection.min
-    replace(selection.min, selection.max, insert)
-    selection = TextRange(start + insert.length)
+    replace(start, selection.max, text)
+    selection = TextRange(start + text.length)
 }

@@ -1,6 +1,7 @@
 package chat.schildi.revenge.compose.destination.conversation.event
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.AddReaction
 import androidx.compose.material.icons.filled.Cancel
@@ -43,6 +44,7 @@ import chat.schildi.revenge.model.conversation.ConversationPermissions
 import chat.schildi.revenge.model.conversation.MessageMetadata
 import chat.schildi.revenge.model.conversation.RoomPins
 import chat.schildi.revenge.model.conversation.canPinContent
+import chat.schildi.revenge.model.isForwardable
 import chat.schildi.revenge.preferences.value
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
@@ -63,6 +65,7 @@ import shire.res.generated.resources.action_download
 import shire.res.generated.resources.action_download_and_open
 import shire.res.generated.resources.action_edit
 import shire.res.generated.resources.action_end_poll
+import shire.res.generated.resources.action_forward
 import shire.res.generated.resources.action_jump_to_replied_to_message
 import shire.res.generated.resources.action_mark_as_read
 import shire.res.generated.resources.action_mark_as_read_type_read_marker
@@ -125,6 +128,12 @@ fun EventTimelineItem.contextMenu(
             Action.Event.ComposeReply,
             keyboardShortcut = Key.R,
         ).takeIf { messageContent != null && permissions?.canSendMessages ?: false },
+        ContextMenuActionEntry(
+            Res.string.action_forward.toStringHolder(),
+            rememberVectorPainter(Icons.AutoMirrored.Default.Forward),
+            Action.Event.ForwardMessage,
+            keyboardShortcut = Key.F,
+        ).takeIf { eventId != null && messageContent?.type?.isForwardable() == true },
         ContextMenuActionEntry(
             Res.string.action_thread.toStringHolder(),
             rememberVectorPainter(Icons.Default.Gesture),

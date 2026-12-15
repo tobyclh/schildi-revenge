@@ -81,7 +81,7 @@ fun ConversationTopNavigation(
     hasTimeline: Boolean,
     compact: Boolean,
 ) {
-    val roomInfo = viewModel.roomInfo.collectAsState(null).value
+    val roomInfo = viewModel.roomInfo.collectAsState().value
     val title = if (LocalThreadId.current != null) {
         roomInfo?.name?.let {
             stringResource(Res.string.thread_in, it)
@@ -90,6 +90,7 @@ fun ConversationTopNavigation(
         roomInfo?.name ?: ""
     }
     val avatar = roomInfo?.avatarUrl?.let { MediaSource(it) }
+        ?: roomInfo?.takeIf { it.isDirect }?.heroes?.singleOrNull()?.avatarUrl?.let(::MediaSource)
     val keyHandler = LocalKeyboardActionHandler.current
     val focusParent = LocalFocusParent.current
     val destinationState = LocalDestinationState.current

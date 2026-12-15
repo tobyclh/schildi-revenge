@@ -5,6 +5,7 @@ import chat.schildi.matrixsdk.ImagePackImageWithRawInfo
 import chat.schildi.revenge.actions.ActionContext
 import chat.schildi.revenge.actions.ActionResult
 import chat.schildi.revenge.util.filepicker.AttachmentSource
+import chat.schildi.revenge.actions.ClipboardAttachment
 import chat.schildi.resources.ComposableStringHolder
 import chat.schildi.resources.toStringHolder
 import com.beeper.android.messageformat.InlineImageInfo
@@ -121,9 +122,11 @@ interface ComposerViewModel {
     val composerState: StateFlow<ComposerState>
     val textFieldState: StateFlow<MatrixMarkdownTextFieldState>
     val isSendInProgress: StateFlow<Boolean>
+    val isLoadingAttachment: StateFlow<Boolean>
     val composerSuggestions: StateFlow<ComposerSuggestionsState>
     val composerRoomInfo: StateFlow<ComposerRoomInfo?>
     val roomMarkdownFeatures: StateFlow<Set<MarkdownFeature>>
+    val canPingRoom: StateFlow<Boolean>
     fun onComposerUpdate(auxState: DraftAuxState)
     fun toggleStickerMode()
     fun sendMessage(context: ActionContext): ActionResult
@@ -131,6 +134,7 @@ interface ComposerViewModel {
     fun updateVoiceTrim(recording: Attachment.Voice, trim: VoiceTrim?)
     fun attachFile(context: ActionContext, path: String): Boolean
     fun launchAttachmentPicker(context: ActionContext, source: AttachmentSource = AttachmentSource.FILE): ActionResult
+    fun pasteAttachment(context: ActionContext, read: () -> ClipboardAttachment?): ActionResult
     fun clearAttachment(): ActionResult
     fun clearComposer(clearHistory: Boolean = false): ActionResult
     fun onConfirmSuggestion(suggestion: ComposerSuggestion): Boolean

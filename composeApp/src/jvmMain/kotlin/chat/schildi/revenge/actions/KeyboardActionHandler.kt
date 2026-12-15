@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusState
@@ -25,6 +24,7 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -84,6 +84,7 @@ import chat.schildi.revenge.config.keybindings.findAll
 import chat.schildi.revenge.config.keybindings.maxArgsSize
 import chat.schildi.revenge.config.keybindings.minArgsSize
 import chat.schildi.revenge.database.revengeDatabase
+import chat.schildi.revenge.model.DraftAttachmentSource
 import chat.schildi.revenge.model.IncomingShare
 import chat.schildi.revenge.model.SharedFile
 import chat.schildi.revenge.model.account.OAuthRepo
@@ -503,7 +504,8 @@ class KeyboardActionHandler(
         it.asSearchMode()?.query ?: ""
     }
 
-    fun searchQueryForDestination(searchProvider: SearchProvider) = mode.map {
+    @Composable
+    fun searchQueryForDestination(searchProvider: SearchProvider) = mode.collectAsState().value.let {
         it.asSearchMode()?.takeIf { it.searchProvider == searchProvider }?.query
     }
 
@@ -1426,12 +1428,23 @@ class KeyboardActionHandler(
             this@KeyboardActionHandler.publishMessage(message)
         override fun dismissMessage(uniqueId: String) =
             this@KeyboardActionHandler.dismissMessage(uniqueId)
-        override fun copyToClipboard(content: String, description: ComposableStringHolder?) =
-            this@KeyboardActionHandler.copyToClipboard(this, content, description)
+        override fun copyToClipboard(
+            content: String,
+            description: ComposableStringHolder?,
+            clipEntry: ClipEntry?,
+            silent: Boolean,
+        ) = this@KeyboardActionHandler.copyToClipboard(
+            context = this,
+            content = content,
+            description = description,
+            clipEntry = clipEntry,
+            silent = silent,
+        )
         override fun viewInExternalApp(content: String, fileExtension: String) =
             this@KeyboardActionHandler.viewInExternalApp(this, content, fileExtension)
-        override fun getClipboardAttachment() = platformClipboardAttachment(platformContext)
-        override fun getStringFromClipboard() = platformClipboardText(platformContext)
+        override suspend fun getClipboardEntry() = clipboard?.getClipEntry()
+        override fun getFilesFromClipboard() = this@KeyboardActionHandler.getFilesFromClipboard()
+        override fun getStringFromClipboard() = this@KeyboardActionHandler.getStringFromClipboard()
         override fun openLink(uri: String): ActionResult =
             this@KeyboardActionHandler.openLink(uri)
         override fun focusByRole(role: FocusRole) =
@@ -1843,14 +1856,22 @@ class KeyboardActionHandler(
                         editActions.updateEcho { EditImageValue.Remote(MediaSource(mxc)) }
                         return ActionResult.Success()
                     }
-                    val importAttachment = context.getClipboardAttachment() ?: return ActionResult.Inapplicable
+                    val clip = platformGetClipboardEntry(context.platformContext) ?: return ActionResult.Inapplicable
+                    val file = clip.readClipboardFiles().singleOrNull()
+                    if (file == null && !clip.hasClipboardAttachment()) return ActionResult.Inapplicable
                     context.launchActionAsync(
                         "pasteImage",
                         scope,
                         Dispatchers.IO,
                         "pasteImage",
                     ) {
-                        importClipboardAttachment(importAttachment) { attachment ->
+                        if (file != null) return@launchActionAsync setLocalImage(file, false)
+                        importClipboardAttachment({
+                            runCatching {
+                                val attachment = checkNotNull(clip.readClipboardAttachment())
+                                FilePickerResult(attachment.file, attachment.mimeType, isAppOwned = true)
+                            }
+                        }) { attachment ->
                             setLocalImage(attachment.file, attachment.isAppOwned)
                         }
                     }
@@ -2775,7 +2796,15 @@ class KeyboardActionHandler(
             if (!file.exists()) {
                 return ActionResult.Failure("File does not exist: ${file.absolutePath}")
             }
-            IncomingShare.set(null, SharedFile(file))
+            IncomingShare.set(
+                null,
+                SharedFile.Local(
+                    DraftAttachmentSource.Local(
+                        file.absolutePath,
+                        isFileAppOwned = false,
+                    )
+                )
+            )
             UiState.openWindow(Destination.Inbox, false)
             return ActionResult.Success()
         }
@@ -3422,26 +3451,33 @@ class KeyboardActionHandler(
         }
     }
 
-    @OptIn(ExperimentalComposeUiApi::class)
-    fun copyToClipboard(context: ActionContext, content: String, description: ComposableStringHolder?): ActionResult {
+    fun copyToClipboard(
+        context: ActionContext,
+        content: String,
+        description: ComposableStringHolder?,
+        clipEntry: ClipEntry? = null,
+        silent: Boolean = false,
+    ): ActionResult {
         val localClipboard = clipboard ?: return ActionResult.Failure("No clipboard found")
-        context.launchActionAsync("copyToClipboard", scope) {
-            localClipboard.setClipEntry(
-                platformTextClipEntry(content)
-            )
-            publishMessage(
-                AppMessage(
-                    if (description == null) {
-                        StringResourceHolder(Res.string.command_copied_content_to_clipboard, content.toStringHolder())
-                    } else {
-                        StringResourceHolder(Res.string.command_copied_to_clipboard, description)
-                    },
-                    uniqueId = "clipboard",
+        return context.launchActionAsync("copyToClipboard", scope) {
+            localClipboard.setClipEntry(clipEntry ?: platformTextClipEntry(content))
+            if (!silent) {
+                publishMessage(
+                    AppMessage(
+                        if (description == null) {
+                            StringResourceHolder(
+                                Res.string.command_copied_content_to_clipboard,
+                                content.toStringHolder()
+                            )
+                        } else {
+                            StringResourceHolder(Res.string.command_copied_to_clipboard, description)
+                        },
+                        uniqueId = "clipboard",
+                    )
                 )
-            )
+            }
             ActionResult.Success()
         }
-        return ActionResult.Success()
     }
 
     fun viewInExternalApp(context: ActionContext, content: String, fileExtension: String = ".txt"): ActionResult {
@@ -3469,6 +3505,10 @@ class KeyboardActionHandler(
             }
         }
     }
+
+    fun getStringFromClipboard(): String? = platformGetClipboardEntry(platformContext)?.readClipboardText()
+
+    fun getFilesFromClipboard(): List<File> = platformGetClipboardEntry(platformContext)?.readClipboardFiles().orEmpty()
 
     fun openLink(uri: String): ActionResult {
         if (uri.startsWith("matrix:")) {
@@ -4064,9 +4104,15 @@ interface ActionContext {
     val windowId: WindowId
     fun publishMessage(message: AbstractAppMessage)
     fun dismissMessage(uniqueId: String)
-    fun copyToClipboard(content: String, description: ComposableStringHolder? = null): ActionResult
+    fun copyToClipboard(
+        content: String,
+        description: ComposableStringHolder? = null,
+        clipEntry: ClipEntry? = null,
+        silent: Boolean = false,
+    ): ActionResult
     fun viewInExternalApp(content: String, fileExtension: String = ".txt"): ActionResult
-    fun getClipboardAttachment(): (suspend () -> Result<FilePickerResult>)?
+    suspend fun getClipboardEntry(): ClipEntry?
+    fun getFilesFromClipboard(): List<File>
     fun getStringFromClipboard(): String?
     fun openLink(uri: String): ActionResult
     fun focusByRole(role: FocusRole): Boolean

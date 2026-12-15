@@ -22,17 +22,32 @@ import chat.schildi.lib.preferences.safeLookup
 import chat.schildi.revenge.Dimens
 import chat.schildi.revenge.preferences.LocalScPreferencesStore
 import chat.schildi.revenge.preferences.value
+import io.element.android.libraries.core.data.tryOrNull
 
 data class MessageStyle(
     val textStyle: TextStyle = TextStyle.Default.copy(textDirection = TextDirection.Content),
     val otherSideMargin: Dp = ScPrefs.MESSAGE_OTHER_SIDE_MARGIN.defaultValue.dp,
     val maxWidth: Dp = ScPrefs.MESSAGE_MAX_WIDTH.defaultValue.dp,
     val avatarSize: Dp = ScPrefs.MESSAGE_AVATAR_SIZE.defaultValue.dp,
+    val senderColorMode: ScPrefs.SenderNameColorMode = ScPrefs.SenderNameColorMode.valueOf(ScPrefs.SENDER_NAME_COLORS.defaultValue),
+    val hideAvatars: Boolean = false,
+    val hideSenderName: Boolean = false,
 ) {
     val avatarReservation: Dp
-        get() = avatarSize + Dimens.Conversation.avatarItemPadding
+        get() = if (hideAvatars) 0.dp else avatarSize + Dimens.Conversation.avatarItemPadding
     val otherSideMarginOutgoing: Dp
         get() = otherSideMargin + avatarReservation
+
+    private fun maxUsableWidth() = avatarReservation + maxWidth + otherSideMargin
+
+    fun maybeHideIncomingSender(
+        maxWidth: Dp,
+        isUniqueSender: Boolean,
+    ) = if (!hideAvatars && maxWidth < maxUsableWidth()) {
+        copy(hideAvatars = true, hideSenderName = isUniqueSender)
+    } else {
+        this
+    }
 
     fun otherSideMargin(isOwn: Boolean) = if (isOwn) otherSideMarginOutgoing else otherSideMargin
 
@@ -52,6 +67,9 @@ data class MessageStyle(
                 otherSideMargin = ScPrefs.MESSAGE_OTHER_SIDE_MARGIN.safeLookup(lookup).dp,
                 maxWidth = ScPrefs.MESSAGE_MAX_WIDTH.safeLookup(lookup).dp,
                 avatarSize = ScPrefs.MESSAGE_AVATAR_SIZE.safeLookup(lookup).dp,
+                senderColorMode = tryOrNull {
+                    ScPrefs.SenderNameColorMode.valueOf(ScPrefs.SENDER_NAME_COLORS.safeLookup(lookup))
+                } ?: ScPrefs.SenderNameColorMode.valueOf(ScPrefs.SENDER_NAME_COLORS.defaultValue)
             )
         }
     }

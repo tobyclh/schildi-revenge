@@ -40,6 +40,8 @@ import io.element.android.libraries.matrix.api.timeline.item.event.InReplyTo
 import io.element.android.libraries.matrix.api.timeline.item.event.VideoMessageType
 import io.element.android.libraries.matrixmedia.api.MediaRequestData
 
+val VideoThumbnailRequestKind = MediaRequestData.Kind.Thumbnail(1000)
+
 @Composable
 fun VideoMessage(
     eventId: EventId?,
@@ -116,7 +118,7 @@ fun VideoMessage(
         VideoMessageContent(
             eventId = eventId,
             gifSource = gifSource,
-            model = MediaRequestData(source, MediaRequestData.Kind.Thumbnail(1000)),
+            model = MediaRequestData(source, VideoThumbnailRequestKind),
             blurhash = blurhash,
             width = width,
             height = height,
