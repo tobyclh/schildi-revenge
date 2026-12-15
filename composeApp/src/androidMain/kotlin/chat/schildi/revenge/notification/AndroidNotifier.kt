@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -652,6 +653,12 @@ object AndroidNotifier {
 
     private fun NotificationId.createPendingIntent(context: Context, notificationId: Int): PendingIntent? {
         val intent = createIntent(context) ?: return null
+        // Desktop mode can move an existing task to the active desk and then
+        // switch back to its old desk. Let SystemUI open a window on the tapped display.
+        val displays = context.getSystemService(DisplayManager::class.java)
+        if (displays?.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)?.isNotEmpty() == true) {
+            intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+        }
         return PendingIntent.getActivity(
             context,
             notificationId,
