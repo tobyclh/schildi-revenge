@@ -71,6 +71,11 @@ android {
             ndk.abiFilters += selectedAndroidAbis ?: supportedAndroidAbis
         }
         release {
+            // Allow release builds to update existing local installs without losing their data.
+            if (providers.gradleProperty("androidUseDebugIdentity").orNull == "true") {
+                applicationIdSuffix = ".debug"
+                signingConfig = signingConfigs.getByName("debug")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

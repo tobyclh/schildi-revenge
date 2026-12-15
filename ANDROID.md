@@ -10,15 +10,24 @@
 
 ## Build
 
-```shell
-./gradlew :androidApp:assembleDebug
-```
-
-Debug builds default to `arm64-v8a`, while release builds default to all four supported Android ABIs.
-Android Studio should detect the ABI of your target device automatically and adjust the call accordingly.
-
-To control build ABIs manually:
+Use the release variant for local installs. This repository defaults to
+`chat.schildi.revenge.debug` and signs with the local debug keystore. The APK
+uses release optimizations and has debugging disabled.
 
 ```shell
-./gradlew :androidApp:assembleDebug -PandroidAbi=x86_64
+./gradlew :androidApp:assembleRelease -PandroidAbi=arm64-v8a
 ```
+
+For in-place updates, use the same keystore as the installed app. The default
+version code is `yyMMdd00` in UTC. If the installed code is higher, pass a higher
+value with `-PandroidVersionCode=...`.
+
+For the standard unsigned `chat.schildi.revenge` release, run
+
+```shell
+./gradlew :androidApp:assembleRelease -PandroidUseDebugIdentity=false
+```
+
+Release builds default to all four supported ABIs. For a debuggable build,
+use `:androidApp:assembleDebug`, which defaults to `arm64-v8a`. Both variants
+accept `-PandroidAbi` to select a specific ABI.
