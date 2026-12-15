@@ -19,7 +19,9 @@ import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.PublicOff
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -27,16 +29,20 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import chat.schildi.lib.preferences.ScPrefs
+import chat.schildi.resources.toStringHolder
+import chat.schildi.revenge.actions.ActionResult
 import chat.schildi.revenge.actions.LocalKeyboardActionHandler
+import chat.schildi.revenge.actions.hasReadableSpeech
+import chat.schildi.revenge.actions.messageReader
 import chat.schildi.revenge.compose.components.ContextMenuActionEntry
+import chat.schildi.revenge.compose.components.ContextMenuCallbackEntry
 import chat.schildi.revenge.compose.components.ContextMenuDecoration
 import chat.schildi.revenge.compose.components.ContextMenuEntry
+import chat.schildi.revenge.compose.components.ContextMenuSubmenuEntry
 import chat.schildi.revenge.compose.components.LocalSessionId
 import chat.schildi.revenge.compose.components.enterCommandModeContextMenuAction
 import chat.schildi.revenge.compose.components.keyboardShortcutFromIndex
 import chat.schildi.revenge.compose.destination.conversation.menuEntry
-import chat.schildi.resources.toStringHolder
-import chat.schildi.revenge.compose.components.ContextMenuSubmenuEntry
 import chat.schildi.revenge.compose.focus.rememberFocusId
 import chat.schildi.revenge.config.keybindings.Action
 import chat.schildi.revenge.config.keybindings.DestinationEnum
@@ -53,7 +59,9 @@ import io.element.android.libraries.matrix.api.timeline.item.EventThreadInfo
 import io.element.android.libraries.matrix.api.timeline.item.event.EventTimelineItem
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageContent
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageTypeWithAttachment
+import io.element.android.libraries.matrix.api.timeline.item.event.NoticeMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.PollContent
+import io.element.android.libraries.matrix.api.timeline.item.event.TextMessageType
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
@@ -72,8 +80,10 @@ import shire.res.generated.resources.action_mark_as_read_type_read_marker
 import shire.res.generated.resources.action_mark_as_read_type_read_receipt_private
 import shire.res.generated.resources.action_mark_as_read_type_read_receipt_public
 import shire.res.generated.resources.action_react
+import shire.res.generated.resources.action_read_aloud
 import shire.res.generated.resources.action_redact
 import shire.res.generated.resources.action_reply
+import shire.res.generated.resources.action_stop_reading
 import shire.res.generated.resources.action_thread
 import shire.res.generated.resources.action_view_event_source
 import shire.res.generated.resources.action_view_read_receipts
@@ -90,6 +100,11 @@ fun EventTimelineItem.contextMenu(
     pins: RoomPins,
 ): ImmutableList<ContextMenuEntry> {
     val messageContent = content as? MessageContent
+    val reader = messageReader()
+    val reading = reader?.reading?.collectAsState()?.value == true
+    val readableBody = if (reader == null || reading) null else messageContent?.takeIf {
+        it.type is TextMessageType || it.type is NoticeMessageType
+    }?.body?.takeIf(::hasReadableSpeech)
     val pollContent = content as? PollContent
     val showDevTools = ScPrefs.DEV_QUICK_OPTIONS.value()
     val pinEntry = pins.menuEntry(eventId, threadInfo() is EventThreadInfo.ThreadRoot, canPinContent)
@@ -168,6 +183,16 @@ fun EventTimelineItem.contextMenu(
             actionArgs = persistentListOf(DestinationEnum.UserDetails.destName, sessionId.value, sender.value, roomId.value),
             keyboardShortcut = Key.U,
         ).takeIf { usesKeyboard },
+        if (reader != null && (reading || readableBody != null)) {
+            ContextMenuCallbackEntry(
+                (if (reading) Res.string.action_stop_reading else Res.string.action_read_aloud).toStringHolder(),
+                rememberVectorPainter(if (reading) Icons.Default.Stop else Icons.Default.VolumeUp),
+                action = {
+                    if (reading) reader.stop() else reader.read(requireNotNull(readableBody))
+                    ActionResult.Success()
+                },
+            )
+        } else null,
         ContextMenuActionEntry(
             Res.string.action_copy_body.toStringHolder(),
             rememberVectorPainter(Icons.Default.ContentCopy),

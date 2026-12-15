@@ -22,3 +22,4 @@ release/
 vcs.xml
 .flatpak-builder
 flatpak
+/androidApp/src/main/jniLibs/arm64-v8a/libvox_p6.so

@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="chat.schildi.p6smoke">
+    <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="37"/>
+    <application android:hasCode="true"/>
+    <instrumentation android:name=".Smoke" android:targetPackage="chat.schildi.revenge.debug"/>
+</manifest>

@@ -1,0 +1,20 @@
+--- a/cli/main.cpp
++++ b/cli/main.cpp
+@@ -930,7 +930,7 @@
+     RunStats r;
+     size_t repeats=std::getenv("R2_REPEATS")?std::stoul(std::getenv("R2_REPEATS")):1;
+     double buffer=0;
+-    std::ofstream stamps(target+".csv");
++    std::ofstream stamps; if(!stream) stamps.open(target+".csv");
+     std::ofstream capture;
+     if(std::getenv("R2_SAVE_PCM"))capture.open(target+".f32",std::ios::binary);
+     auto emit=[&](const float *d, size_t n) {
+@@ -1139,7 +1139,7 @@
+         std::cerr<<"finished "<<run<<" "<<uptime()<<std::endl;
+     }
+     }
+-    std::cout<<fetch([&](char *b,size_t c,size_t *l){return vox_engine_stats(e,b,c,l);},"stats")<<std::endl;
++    std::cerr<<fetch([&](char *b,size_t c,size_t *l){return vox_engine_stats(e,b,c,l);},"stats")<<std::endl;
+     vox_voice_free(v);
+     vox_engine_close(e);
+     return 0;

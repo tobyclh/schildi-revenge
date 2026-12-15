@@ -55,6 +55,10 @@ val androidVersionName = androidVersionNameOverride.getOrElse(calVer)
 val androidVersionCode = androidVersionCodeOverride.getOrElse("${calVer.replace(".", "")}00".toInt())
 
 android {
+    // The optional on-device reader is a PIE executable launched from nativeLibraryDir.
+    if (file("src/main/jniLibs/arm64-v8a/libvox_p6.so").isFile) {
+        packaging.jniLibs.useLegacyPackaging = true
+    }
     namespace = "chat.schildi.revenge"
     compileSdk = 37
 
