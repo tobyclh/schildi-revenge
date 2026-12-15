@@ -129,6 +129,7 @@ fun InboxRow(
                             secondaryAction = openContextMenu,
                             copyActions = plainTextCopyAction { room.summary.info.name },
                         ) {
+                            chat.schildi.revenge.RoomOpenTrace.begin(room.sessionId, room.summary.roomId, "inbox")
                             val openingShare = viewModel.consumePendingShareIntoDraft(actionContext, room.sessionId, room.summary.roomId)
                             Destination.Conversation(
                                 room.sessionId,

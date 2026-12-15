@@ -394,6 +394,7 @@ class ConversationViewModel(
     val preferOpenAtUnread: Boolean?,
     private val scPreferencesStore: ScPreferencesStore = RevengePrefs,
 ) : ViewModel(),TitleProvider, SearchProvider, UserIdSuggestionsProvider, ComposerViewModel, RoomPreviewViewModel, EventActionViewModel {
+    private val opening = chat.schildi.revenge.RoomOpenTrace.current(sessionId, roomId)?.also { it.mark("model") }
     private val log = Logger.withTag("ChatView/$roomId")
 
     private val initialTargetEvent: EventId? =
@@ -456,7 +457,9 @@ class ConversationViewModel(
         roomInvalidationFlow,
     ) { client, settings, _ ->
         if (client == null) return@combine null
+        opening?.mark("roomLookup")
         client.getJoinedRoom(roomId, settings)?.let {
+            opening?.mark("liveTimeline")
             loadStateHolder.set(LoadCheckPoint.Room, CheckpointLoadState.LOADED)
             return@combine it
         }
@@ -757,6 +760,7 @@ class ConversationViewModel(
     )
 
     private val rawTimelineItems = activeTimelineState.map { state ->
+        if (state != null && state.items.isNotEmpty()) opening?.mark("batch", state.items.size)
         loadStateHolder.set(LoadCheckPoint.TimelineItems, state.asCheckpointLoadedOrPending())
         state?.items?.also { items ->
             // Try resolving rendered target event ID from each of the backing timelines
@@ -958,7 +962,7 @@ class ConversationViewModel(
             }
         }?.map {
             it.toScTimelineItem(MessageFormatDefaults.parser, MessageFormatDefaults.parseStyle)
-        }?.toPersistentList()
+        }?.toPersistentList()?.also { if (it.isNotEmpty()) opening?.mark("formatted", it.size) }
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
 

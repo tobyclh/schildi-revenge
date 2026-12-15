@@ -81,7 +81,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (RoomOpenTrace.logger != null && event.actionMasked == android.view.MotionEvent.ACTION_UP) {
+            RoomOpenTrace.touchNanos = System.nanoTime()
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    private fun traceDestination(destination: Destination?) {
+        if (destination is Destination.Conversation) {
+            RoomOpenTrace.begin(destination.sessionId, destination.roomId, "intent")
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (android.util.Log.isLoggable("ScOpen", android.util.Log.DEBUG)) {
+            RoomOpenTrace.logger = { android.util.Log.i("ScOpen", it) }
+        }
         val splashScreen = installSplashScreen()
         splashScreen.setKeepOnScreenCondition {
             !UiState.initialClientRestoreComplete.value
@@ -104,6 +120,7 @@ class MainActivity : ComponentActivity() {
                     .onFailure { log.e("Failed to deserialize initial destination", it) }
                     .getOrNull()
             }
+            traceDestination(destination)
             DestinationStateHolder.forInitialDestination(destination ?: Destination.Inbox)
         }
         this.destinationStateHolder = destinationStateHolder
@@ -210,6 +227,7 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra(EXTRA_DESTINATION)?.let {
             Destination.deserializedFromString(it)
                 .onSuccess { destination ->
+                    traceDestination(destination)
                     destinationStateHolder?.navigate(destination, NavigationPreference.AUTO)
                 }
                 .onFailure { failure ->

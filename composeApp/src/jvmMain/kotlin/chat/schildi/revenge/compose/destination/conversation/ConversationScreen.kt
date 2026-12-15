@@ -1,5 +1,7 @@
 package chat.schildi.revenge.compose.destination.conversation
 
+import chat.schildi.revenge.RoomOpenTrace
+import chat.schildi.revenge.traceRoomDraw
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -159,6 +161,7 @@ fun ConversationScreen(
 
     val keyHandler = LocalKeyboardActionHandler.current
     val conversationKey = viewModelKey(destination)
+    val openTrace = RoomOpenTrace.current(destination.sessionId, destination.roomId)
     val viewModel: ConversationViewModel = viewModel(
         key = conversationKey,
         factory = ConversationViewModel.factory(
@@ -558,6 +561,12 @@ fun ConversationScreen(
                             // Reverse list causes reverses indices
                             val currentDebugLines = debugLines?.get(timelineItems.size - index - 1) ?: persistentListOf()
                             ConversationItemRow(
+                                modifier = if (item.item is MatrixTimelineItem.Event) {
+                                    Modifier.traceRoomDraw(openTrace, "liveDraw").then(
+                                        if (item.item.eventId != null && item.item.eventId == (destination.timelineParams as? CreateTimelineParams.Focused)?.focusedEventId)
+                                            Modifier.traceRoomDraw(openTrace, "targetDraw") else Modifier
+                                    )
+                                } else Modifier,
                                 viewModel = viewModel,
                                 item = item,
                                 next = next,
