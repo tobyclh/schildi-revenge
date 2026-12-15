@@ -34,10 +34,11 @@ data class ScTimelineItem(
 fun MatrixTimelineItem.toScTimelineItem(
     parser: MatrixHtmlParser,
     style: MatrixBodyPreFormatStyle,
+    cache: ParsedBodies? = null,
 ): ScTimelineItem {
     return when (this) {
         is MatrixTimelineItem.Event -> {
-            val metadata = event.content.messageMetadata(parser, style)
+            val metadata = event.content.messageMetadata(parser, style, cache)
             val video = (event.content as? MessageContent)?.type as? VideoMessageType
             // The SDK drops the bridge's custom fields when mapping VideoInfo.
             val gif = video?.info?.mimetype == "video/mp4" &&
@@ -57,6 +58,7 @@ fun MatrixTimelineItem.toScTimelineItem(
 fun EventContent.messageMetadata(
     parser: MatrixHtmlParser = MessageFormatDefaults.parser,
     style: MatrixBodyPreFormatStyle = MessageFormatDefaults.parseStyle,
+    cache: ParsedBodies? = null,
 ): MessageMetadata {
     val (formattedBody, plaintext, allowEmpty) = when (val type = (this as? MessageContent)?.type) {
         is TextLikeMessageType -> Triple(type.formatted, type.body, true)
@@ -65,12 +67,16 @@ fun EventContent.messageMetadata(
         else -> Triple(null, null, false)
     }
     val allowRoomMention = (this as? CanMentionRoom)?.isRoomMention ?: true
+    // Only the default parser and style share the conversation cache.
+    val bodies = cache?.takeIf { parser === MessageFormatDefaults.parser && style === MessageFormatDefaults.parseStyle }
     val preFormattedContent = when {
         formattedBody?.format == MessageFormat.HTML -> {
-            parser.parseHtml(formattedBody.body, style, allowRoomMention)
+            bodies?.parse(formattedBody.body, true, allowRoomMention)
+                ?: parser.parseHtml(formattedBody.body, style, allowRoomMention)
         }
         plaintext != null && (allowEmpty || plaintext.isNotBlank()) -> {
-            parser.parsePlaintext(plaintext, style, allowRoomMention)
+            bodies?.parse(plaintext, false, allowRoomMention)
+                ?: parser.parsePlaintext(plaintext, style, allowRoomMention)
         }
         else -> null
     }
@@ -87,4 +93,32 @@ internal fun isGifVideo(json: String?): Boolean {
     return info["fi.mau.gif"] == JsonPrimitive(true) &&
         info["fi.mau.autoplay"] != JsonPrimitive(false) &&
         info["fi.mau.loop"] != JsonPrimitive(false)
+}
+
+/** Confined to one conversation's sequential formatting flow. Only parsed bodies survive a batch. */
+class ParsedBodies {
+    private data class Key(val body: String, val html: Boolean, val roomMention: Boolean)
+    private var previous = mutableMapOf<Key, MatrixBodyParseResult>()
+    private var current = mutableMapOf<Key, MatrixBodyParseResult>()
+    private var characters = 0
+
+    fun beginBatch() {
+        previous = current
+        current = mutableMapOf()
+        characters = 0
+    }
+
+    fun parse(body: String, html: Boolean, roomMention: Boolean): MatrixBodyParseResult {
+        val key = Key(body, html, roomMention)
+        current[key]?.let { return it }
+        val result = previous[key] ?: with(MessageFormatDefaults) {
+            if (html) parser.parseHtml(body, parseStyle, roomMention)
+            else parser.parsePlaintext(body, parseStyle, roomMention)
+        }
+        if (current.size < 512 && characters + body.length <= 256 * 1024) {
+            current[key] = result
+            characters += body.length
+        }
+        return result
+    }
 }

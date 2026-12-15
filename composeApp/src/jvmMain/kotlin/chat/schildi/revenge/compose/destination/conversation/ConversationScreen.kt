@@ -2,6 +2,9 @@ package chat.schildi.revenge.compose.destination.conversation
 
 import chat.schildi.revenge.RoomOpenTrace
 import chat.schildi.revenge.traceRoomDraw
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.unit.dp
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -11,6 +14,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -253,7 +258,47 @@ fun ConversationScreen(
             if (isRoomPreview) {
                 RoomPreviewScreen(roomInfo, roomPreview, viewModel, Modifier.fillMaxSize(), contentModifier)
             } else {
-                SplashScreenContent(contentModifier, viewModel.loadState)
+                var expired by remember(viewModel) { mutableStateOf(false) }
+                val lines = if (expired || destination.threadJump != null ||
+                    loadState.any { it.state == CheckpointLoadState.FAILED }) null else viewModel.recentLines()
+                if (lines == null) {
+                    SplashScreenContent(contentModifier, viewModel.loadState)
+                } else {
+                    LaunchedEffect(viewModel) {
+                        kotlinx.coroutines.delay(1000)
+                        expired = true
+                    }
+                    // No item actions, pagination, or read receipts until the live list takes over.
+                    val focused = destination.timelineParams is CreateTimelineParams.Focused
+                    Column(contentModifier.fillMaxSize()) {
+                        ConversationTopNavigation(
+                            viewModel,
+                            hasTimeline = false,
+                            compact = this@BoxWithConstraints.maxWidth < Dimens.compactActionBarThreshold,
+                        )
+                        // Measure newest first so even a short window shows the requested event.
+                        LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = true, userScrollEnabled = false) {
+                            items(lines.size) { index ->
+                                val line = lines[index]
+                                Text(
+                                    line.sender,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(start = 16.dp, top = 8.dp),
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    line.text,
+                                    maxLines = 3,
+                                    modifier = Modifier.padding(horizontal = 16.dp).traceRoomDraw(
+                                        openTrace, if (focused && index == 0) "targetPreviewDraw" else "previewDraw",
+                                    ),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(56.dp))
+                    }
+                }
             }
             return@BoxWithConstraints
         }
@@ -310,6 +355,11 @@ fun ConversationScreen(
                 },
             ),
         ) { LazyListState() }
+        DisposableEffect(viewModel, listState) {
+            onDispose {
+                viewModel.savePreview(listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0)
+            }
+        }
         var scrolledToEvent by rememberSaveable(conversationKey) { mutableStateOf<String?>(null) }
         val targetEvent = viewModel.targetEvent.collectAsState().value
         val targetKey = targetEvent?.toString()

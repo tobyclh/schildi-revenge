@@ -220,6 +220,8 @@ object UiState {
             _initialClientRestoreComplete.value = true
         }
         emit(sessions.associateBy { it.sessionId }.toPersistentHashMap())
+    }.onEach {
+        chat.schildi.revenge.model.conversation.recentConversations.retainClients(it)
     }.stateIn(scope, SharingStarted.Eagerly, persistentHashMapOf())
 
     val combinedSessions: CombinedSessions = matrixClients.map {

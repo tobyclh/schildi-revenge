@@ -449,6 +449,40 @@ class ConversationViewModel(
         buildScTimelineFilterSettings { scPreferencesStore.getCachedOrDefaultValue(it) }
     )
 
+    private val previewKey = ConversationKey(sessionId, roomId, (timelineParams as? CreateTimelineParams.Threaded)?.threadRootEventId)
+
+    private fun previewVersion(): PreviewVersion? {
+        when (timelineParams) {
+            null, is CreateTimelineParams.Threaded -> Unit
+            is CreateTimelineParams.Focused -> if (timelineParams.threadRootId != null) return null
+            else -> return null
+        }
+        if (timelineParams == null && (preferOpenAtUnread ?: scPreferencesStore.getCachedOrDefaultValue(ScPrefs.OPEN_AT_UNREAD))) return null
+        if (!searchQuery.value.isNullOrBlank()) return null
+        val summary = RevengeRoomListDataSource.cachedRoom(sessionId, roomId)?.summary ?: return null
+        if (summary.info.currentUserMembership != CurrentUserMembership.JOINED ||
+            roomInfo.value?.currentUserMembership != CurrentUserMembership.JOINED) return null
+        return PreviewVersion(summary.latestEventTimestamp ?: return null, summary.latestEvent.hashCode(), timelineFilterSettings.value)
+    }
+
+    internal fun recentLines(): List<PreviewLine>? {
+        val client = UiState.currentClientFor(sessionId) ?: return null
+        return recentConversations.get(previewKey, client, previewVersion() ?: return null)
+            ?.windowEndingAt(initialTargetEvent)
+    }
+
+    internal fun savePreview(atBottom: Boolean) {
+        if (timelineParams != null && timelineParams !is CreateTimelineParams.Threaded) return
+        recentConversations.remove(previewKey)
+        if (!atBottom) return
+        val state = activeTimelineState.value ?: return
+        if (!state.isLive || state.mergeOffset >= 0) return
+        val client = clientFlow.value ?: return
+        if (client !== UiState.currentClientFor(sessionId)) return
+        val version = previewVersion() ?: return
+        recentConversations.save(previewKey, client, version, previewLines(state.items))
+    }
+
     private val roomInvalidationFlow = MutableStateFlow(0)
 
     private val baseRoom = combine(
@@ -647,6 +681,18 @@ class ConversationViewModel(
                 val filterSettings = timelineFilterSettings.value
                 val preferHideThreadedEvents = filterSettings.preferHideThreadedEvents
                     ?: !ScPrefs.THREAD_REPLIES_IN_MAIN_TIMELINE.defaultValue
+                // An exact, visible main-timeline message needs neither thread resolution nor /context.
+                if (preferHideThreadedEvents && timelineParams is CreateTimelineParams.Focused &&
+                    timelineParams.threadRootId == null && withTimeoutOrNull(100) {
+                        room.liveTimeline.timelineItems.firstOrNull()?.any {
+                            it is MatrixTimelineItem.Event && it.eventId == initialEventId &&
+                                it.event.content is MessageContent && it.event.threadInfo() !is EventThreadInfo.ThreadResponse
+                        }
+                    } == true
+                ) {
+                    opening?.mark("localFocus")
+                    return@map ScTimelineController(room, scPreferencesStore)
+                }
                 // Try using live timeline anyway if we're allowed to.
                 // Note that for arbitrary events we may want to switch to thread timeline mode automatically,
                 // so only do this for open-at-unread functionality.
@@ -921,10 +967,13 @@ class ConversationViewModel(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), persistentMapOf())
 
+    private val parsedBodies = ParsedBodies()
+
     val timelineItems = combine(
         rawTimelineItems,
         searchQuery
     ) { items, query ->
+        parsedBodies.beginBatch()
         if (query.isNullOrBlank() || items == null) {
             items
         } else {
@@ -961,7 +1010,7 @@ class ConversationViewModel(
                 }
             }
         }?.map {
-            it.toScTimelineItem(MessageFormatDefaults.parser, MessageFormatDefaults.parseStyle)
+            it.toScTimelineItem(MessageFormatDefaults.parser, MessageFormatDefaults.parseStyle, parsedBodies)
         }?.toPersistentList()?.also { if (it.isNotEmpty()) opening?.mark("formatted", it.size) }
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
