@@ -20,6 +20,9 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.util.jar.Attributes
+import java.util.jar.JarOutputStream
+import java.util.jar.Manifest
 import javax.inject.Inject
 
 plugins {
@@ -270,10 +273,38 @@ abstract class SyncLinuxPackageRootTask : DefaultTask() {
             from(appDirectory)
             into(optAppDir)
         }
+        compactLauncherClasspath(optAppDir)
         installLauncher(pkgRoot, packageName)
         installDesktopEntries(pkgRoot, packageName, xWaylandDesktopId.get())
         installIcons(pkgRoot, packageName)
         logger.lifecycle("Synced Linux package root to ${pkgRoot.absolutePath}")
+    }
+
+    // JDK 21's Linux launcher can truncate its JVM arguments on an 8 KiB pipe.
+    // A manifest keeps the argument short while preserving jar lookup order.
+    private fun compactLauncherClasspath(optAppDir: File) {
+        val app = optAppDir.resolve("lib/app")
+        val config = app.resolve("${appDirectory.get().asFile.name}.cfg")
+        val lines = config.readLines()
+        val prefix = "app.classpath=\$APPDIR/"
+        val entries = lines.filter { it.startsWith(prefix) }
+        require(entries.isNotEmpty())
+        val manifest = Manifest()
+        manifest.mainAttributes[Attributes.Name.MANIFEST_VERSION] = "1.0"
+        manifest.mainAttributes[Attributes.Name.CLASS_PATH] = entries.joinToString(" ") {
+            val jar = app.resolve(it.removePrefix(prefix))
+            require(jar.isFile) { "Missing classpath entry $jar" }
+            app.toURI().relativize(jar.toURI()).toASCIIString()
+        }
+        JarOutputStream(app.resolve("classpath.jar").outputStream(), manifest).close()
+        val firstEntry = lines.indexOf(entries.first())
+        config.writeText(lines.mapIndexedNotNull { index, line ->
+            when {
+                index == firstEntry -> "${prefix}classpath.jar"
+                line.startsWith(prefix) -> null
+                else -> line
+            }
+        }.joinToString("\n", postfix = "\n"))
     }
 
     private fun installLauncher(pkgRoot: File, packageName: String) {
