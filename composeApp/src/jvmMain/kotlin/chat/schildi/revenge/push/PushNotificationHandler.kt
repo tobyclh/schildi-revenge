@@ -49,7 +49,7 @@ object PushNotificationHandler {
         scope.launch {
             val sessionId = pushDao.getSessionId(instance)
             if (sessionId == null) {
-                log.w { "Ignoring push payload for unknown session via $instance" }
+                log.w { "Ignoring push payload for unknown session" }
                 return@launch
             }
             val contentString = runCatching {
@@ -68,11 +68,11 @@ object PushNotificationHandler {
                 )
             )
             if (payload == null) {
-                log.w { "Ignoring empty push payload for $instance / $sessionId" }
+                log.w { "Ignoring empty push payload for $sessionId" }
                 return@launch
             }
             if (payload.notification == null) {
-                log.w { "Ignoring missing push notification payload for $instance / $sessionId" }
+                log.w { "Ignoring missing push notification payload for $sessionId" }
                 return@launch
             }
             val notification = payload.notification
@@ -83,12 +83,12 @@ object PushNotificationHandler {
                 // (This is just a heuristic, doing it relyably would probably either require spec updates or syncing.)
                 if (notification.counts?.unread != null) {
                     val activeRooms = platformActiveNotificationRooms().filter { it.sessionId == sessionId }
-                    log.d { "Event-less push with unread count for $instance / $sessionId, re-evaluate ${activeRooms.size} notification" }
+                    log.d { "Event-less push with unread count for $sessionId, re-evaluate ${activeRooms.size} notification" }
                     activeRooms.forEach { room ->
                         schedulePushResolutionWork(room.sessionId, room.roomId)
                     }
                 } else {
-                    log.d { "Ignoring event-less push notification for $instance / $sessionId" }
+                    log.d { "Ignoring event-less push notification for $sessionId" }
                 }
                 return@launch
             }

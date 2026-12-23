@@ -10,6 +10,7 @@ class PushServiceImpl : PushService() {
     private val log = Logger.withTag("AndroidPushService")
 
     override fun onMessage(message: PushMessage, instance: String) {
+        if (message.decrypted) AndroidPushRegistrationHandler.confirmDelivery(instance)
         PushNotificationHandler.onPushReceived(message.content, instance)
     }
 
@@ -19,7 +20,6 @@ class PushServiceImpl : PushService() {
 
     override fun onRegistrationFailed(reason: FailedReason, instance: String) {
         log.e { "UnifiedPush registration failed: $reason" }
-        AndroidPushRegistrationHandler.onPushUnregistered(instance)
     }
 
     override fun onUnregistered(instance: String) {

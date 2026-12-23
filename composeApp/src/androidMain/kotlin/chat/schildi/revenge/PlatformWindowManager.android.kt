@@ -36,8 +36,9 @@ class AndroidWindowManager : PlatformWindowManager {
 
     private val androidWindows =
         MutableStateFlow<ImmutableMap<WindowId, AndroidWindowState>>(persistentMapOf())
-    var currentActivity: WeakReference<MainActivity>? = null
-        private set
+    private val resumed = MutableStateFlow<WeakReference<MainActivity>?>(null)
+    val resumedActivity = resumed.asStateFlow()
+    val currentActivity: WeakReference<MainActivity>? get() = resumed.value
 
     override val windows: StateFlow<ImmutableList<WindowState>> = androidWindows
         .map { it.values.toPersistentList() }
@@ -111,12 +112,12 @@ class AndroidWindowManager : PlatformWindowManager {
         androidWindows.value[windowId]?.activity?.get()
 
     fun onResume(activity: MainActivity) {
-        currentActivity = WeakReference(activity)
+        resumed.value = WeakReference(activity)
     }
 
     fun onPause(activity: MainActivity) {
         if (currentActivity?.get() == activity) {
-            currentActivity = null
+            resumed.value = null
         }
     }
 }

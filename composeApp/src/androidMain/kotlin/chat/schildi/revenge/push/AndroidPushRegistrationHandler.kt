@@ -22,9 +22,7 @@ import io.element.android.libraries.matrix.api.pusher.SetHttpPusherData
 import io.element.android.libraries.matrix.api.pusher.UnsetHttpPusherData
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -35,6 +33,11 @@ import okhttp3.Request
 import org.unifiedpush.android.connector.UnifiedPush
 import org.unifiedpush.android.connector.data.PushEndpoint
 import java.net.URI
+import java.security.MessageDigest
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.uuid.Uuid
@@ -58,6 +61,31 @@ object AndroidPushRegistrationHandler {
 
     private val pushDao = revengeDatabase.pushNotificationDao()
 
+    private const val LOCAL_GATEWAY = "https://schildi-push:8443/_matrix/push/v1/notify"
+    private const val VAPID = "BNHLLr-7OBjySz0wOkqLrHjLb6HEAKMY4cwC3VqS1x6Xp-FEZ0L3gvlPXgeRIyietnn2aeF6ywgN4cS2vlxUUAg"
+    private const val FCM = "https://fcm.googleapis.com/fcm/send/"
+    private val migration = RevengeApplication.instance.getSharedPreferences("spinny-push", 0)
+    private val registrationLock = Mutex()
+
+    private fun PushRegistrationEntity.localAccount() =
+        pushAppId == "chat.schildi.revenge.debug" && sessionId.endsWith(":spinny.tail3cab2.ts.net")
+
+    private fun PushRegistrationEntity.legacy() =
+        localAccount() && endpoint?.startsWith("https://up.spiritcroc.de/wpfcm?") == true
+
+    // A different VAPID sender needs a distinct GMS subtype. Keep the old
+    // instance usable until the new subscription has received ciphertext.
+    private fun PushRegistrationEntity.needsMigration() = legacy() ||
+        (gateway == LOCAL_GATEWAY && !migration.getBoolean("active:$clientSecret", false))
+
+    private fun pendingInstance(current: PushRegistrationEntity): String {
+        val key = "pending:${current.clientSecret}"
+        migration.getString(key, null)?.let { return it }
+        val next = Uuid.random().toString()
+        check(migration.edit().putString(key, next).putString("old:$next", current.clientSecret).commit())
+        return next
+    }
+
     private val deviceName = platformDeviceName ?: "Android"
 
     fun launch() {
@@ -74,15 +102,15 @@ object AndroidPushRegistrationHandler {
                     ScPrefs.FORCE_FCM_DISTRIBUTOR.safeLookup(lookup),
                 )
             },
-            androidWindowManager.windows.map { it.isEmpty() }.distinctUntilChanged(),
+            androidWindowManager.resumedActivity,
             UiState.knownSessionIds,
             UiState.mutedAccounts,
-        ) { (enabled, forceFcm), backgrounded, sessionIds, muted ->
-            if (backgrounded || muted == null) {
+        ) { (enabled, forceFcm), resumed, sessionIds, muted ->
+            if (resumed == null || muted == null) {
                 return@combine
             }
             val notifiableSessions = sessionIds.mapNotNull { if (it in muted) null else it.value }.toSet()
-            val activity = androidWindowManager.currentActivity?.get() ?: return@combine
+            val activity = resumed.get() ?: return@combine
 
             val currentRegistrations = pushDao.getPushRegistrations()
 
@@ -107,7 +135,7 @@ object AndroidPushRegistrationHandler {
                 )
             }
             val needsEndpoint = currentRegistrations.filter {
-                it.sessionId in notifiableSessions && it.endpoint == null
+                it.sessionId in notifiableSessions && (it.endpoint == null || it.needsMigration() || !it.homeserverRegistered)
             } + newRegistrations
             val needsUnregistration = currentRegistrations.filter { it.sessionId !in notifiableSessions }
             log.v { "Push state: registered=${registeredSessions.size}, adding=${needsRegistration.size}, removing=${needsUnregistration.size}" }
@@ -124,8 +152,11 @@ object AndroidPushRegistrationHandler {
                         pushDao.insertPushRegistration(registration)
                     }
                     needsEndpoint.forEach { registration ->
-                        log.d { "Registering push for ${registration.sessionId}, instance=${registration.clientSecret}" }
-                        UnifiedPush.register(RevengeApplication.instance, instance = registration.clientSecret)
+                        val app = RevengeApplication.instance
+                        val local = registration.localAccount() && (forceFcm || UnifiedPush.getSavedDistributor(app) == pushAppId)
+                        val instance = if (local && registration.needsMigration()) pendingInstance(registration)
+                            else registration.clientSecret
+                        UnifiedPush.register(app, instance = instance, vapid = if (local) VAPID else null)
                     }
                 } else {
                     log.w { "No UnifiedPush distributor selected" }
@@ -166,18 +197,64 @@ object AndroidPushRegistrationHandler {
         }
 
     fun onNewEndpoint(endpoint: PushEndpoint, instance: String) {
-        log.i { "Received UnifiedPush endpoint for instance=$instance: ${endpoint.url}" }
-        scope.launch(Dispatchers.IO) {
-            pushDao.updateEndpoint(instance, endpoint.url)
-            registerHomeserverPush(instance)
+        scope.launch {
+            registrationLock.withLock {
+                val old = migration.getString("old:$instance", null)
+                val current = pushDao.getPushRegistration(instance)
+                    ?: old?.let { pushDao.getPushRegistration(it) }
+                    ?: return@withLock
+                if (current.localAccount() && endpoint.url.startsWith(FCM)) {
+                    val keys = endpoint.pubKeySet ?: return@withLock
+                    val token = endpoint.url.removePrefix(FCM)
+                    val digest = MessageDigest.getInstance("SHA-256").digest(token.toByteArray())
+                    val key = "sc1-" + digest.joinToString("") { "%02x".format(it) }
+                    val payload = buildJsonObject {
+                        put("token", token)
+                        put("p256dh", keys.pubKey)
+                        put("auth", keys.auth)
+                    }.toString()
+                    registerHomeserverPush(current.copy(endpoint = key, clientSecret = instance), payload, current.endpoint)
+                } else if (!current.localAccount() || (!endpoint.url.startsWith("https://up.spiritcroc.de/") &&
+                        UnifiedPush.getSavedDistributor(RevengeApplication.instance) != pushAppId)) {
+                    pushDao.updateEndpoint(instance, endpoint.url)
+                    pushDao.getPendingPushRegistration(instance)?.let { registerHomeserverPush(it) }
+                }
+            }
         }
     }
 
+    // An encrypted receipt proves the new VAPID registration actually works.
+    fun confirmDelivery(instance: String) {
+        scope.launch {
+            registrationLock.withLock {
+                val current = pushDao.getPushRegistration(instance) ?: return@withLock
+                if (current.gateway == LOCAL_GATEWAY) {
+                    retirePrevious(current)
+                    val old = migration.getString("old:$instance", null) ?: return@withLock
+                    retirePrevious(current.copy(clientSecret = old))
+                    if (!migration.contains(instance) && !migration.contains(old)) {
+                        UnifiedPush.unregister(RevengeApplication.instance, old)
+                        migration.edit().remove("old:$instance").remove("pending:$old")
+                            .remove("active:$old").commit()
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun retirePrevious(current: PushRegistrationEntity) {
+        val previous = migration.getString(current.clientSecret, null) ?: return
+        if (previous == current.endpoint) return
+        val client = UiState.currentClientFor(SessionId(current.sessionId)) ?: return
+        client.pushersService.unsetHttpPusher(UnsetHttpPusherData(appId = pushAppId, pushKey = previous))
+            .onSuccess { migration.edit().remove(current.clientSecret).commit() }
+    }
+
     fun onPushUnregistered(instance: String) {
-        log.i { "UnifiedPush unregistered for instance=$instance" }
+        log.i { "UnifiedPush unregistered" }
         scope.launch(Dispatchers.IO) {
             val registration = pushDao.getPushRegistration(instance) ?: run {
-                log.i { "Did not find UnifiedPush registration for instance=$instance that just unregistered" }
+                log.i { "No matching UnifiedPush registration" }
                 return@launch
             }
             unregisterPush(registration, unregisterUnifiedPush = false)
@@ -188,6 +265,7 @@ object AndroidPushRegistrationHandler {
         registration: PushRegistrationEntity,
         unregisterUnifiedPush: Boolean = true,
     ) {
+        retirePrevious(registration)
         unregisterPushOnHomeserver(registration)
         if (unregisterUnifiedPush) {
             UnifiedPush.unregister(RevengeApplication.instance, registration.clientSecret)
@@ -217,46 +295,49 @@ object AndroidPushRegistrationHandler {
     }
 
     // TODO kick on connectivity change too?
-    private suspend fun registerHomeserverPush(instance: String) {
-        val toRegister = listOfNotNull(pushDao.getPendingPushRegistration(instance))
-        if (toRegister.isEmpty()) {
+    private suspend fun registerHomeserverPush(
+        registration: PushRegistrationEntity,
+        webPush: String? = null,
+        previous: String? = null,
+    ) {
+        val client = UiState.currentClientFor(SessionId(registration.sessionId)) ?: run {
+            log.w { "Skip Matrix push registration for ${registration.sessionId}, no client yet" }
             return
         }
-        log.d { "Handling Matrix push registration for ${toRegister.size} sessions" }
-        toRegister.forEach { registration ->
-            val client = UiState.currentClientFor(SessionId(registration.sessionId)) ?: run {
-                log.w { "Skip Matrix push registration for ${registration.sessionId}, no client yet" }
-                return@forEach
-            }
-            registration.endpoint ?: run {
-                log.e { "Skip Matrix push registration for ${registration.sessionId}, no endpoint" }
-                return@forEach
-            }
-            val gateway = resolveGateway(registration.endpoint, registration.gateway)
-            val payload = serializeUnifiedPushDefaultPayload(registration.clientSecret)
-            log.i { "Registering push for ${registration.sessionId} at ${registration.endpoint} via ${registration.gateway}" }
-            client.pushersService.setHttpPusher(
-                SetHttpPusherData(
-                    pushKey = registration.endpoint,
-                    appId = pushAppId,
-                    url = gateway,
-                    appDisplayName = "SchildiChat Revenge",
-                    deviceDisplayName = deviceName,
-                    profileTag = "mobile_",
-                    lang = "en",
-                    defaultPayload = payload,
-                    append = false,
+        registration.endpoint ?: run {
+            log.e { "Skip Matrix push registration for ${registration.sessionId}, no endpoint" }
+            return
+        }
+        val gateway = if (webPush != null) LOCAL_GATEWAY else resolveGateway(registration.endpoint, registration.gateway)
+        val payload = webPush ?: serializeUnifiedPushDefaultPayload(registration.clientSecret)
+        if (previous != null && previous != registration.endpoint) {
+            if (!migration.edit().putString(registration.clientSecret, previous).commit()) return
+        }
+        client.pushersService.setHttpPusher(
+            SetHttpPusherData(
+                pushKey = registration.endpoint,
+                appId = pushAppId,
+                url = gateway,
+                appDisplayName = "SchildiChat Revenge",
+                deviceDisplayName = deviceName,
+                profileTag = "mobile_",
+                lang = "en",
+                defaultPayload = payload,
+                append = false,
+            )
+        ).onSuccess {
+            if (webPush != null) migration.edit().putBoolean("active:${registration.clientSecret}", true).commit()
+            log.i { "Matrix push registration successful for ${registration.sessionId}" }
+            pushDao.insertPushRegistration(
+                registration.copy(
+                    gateway = gateway,
+                    homeserverRegistered = true,
                 )
-            ).onSuccess {
-                log.i { "Matrix push registration successful for ${registration.sessionId}" }
-                pushDao.insertPushRegistration(
-                    registration.copy(
-                        gateway = gateway,
-                        homeserverRegistered = true,
-                    )
-                )
-            }.onFailure {
-                log.e("Matrix push registration failed for ${registration.sessionId}", it)
+            )
+        }.onFailure {
+            log.e { "Matrix push registration failed" }
+            if (webPush != null) pushDao.getPushRegistration(registration.clientSecret)?.let { current ->
+                pushDao.insertPushRegistration(current.copy(homeserverRegistered = false))
             }
         }
     }
